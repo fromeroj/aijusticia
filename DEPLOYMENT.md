@@ -1,20 +1,21 @@
 # Runbook de Producción — AI Justicia
 
-> Última actualización: 14 octubre 2026
+> Última actualización: 14 diciembre 2026
 > Estado: **LIVE** en https://aijusticia.mx y https://laley.com.mx
 
-> ## ⚠️ TOPOLOGÍA REAL (verificada 13-oct-2026)
+> ## ⚠️ TOPOLOGÍA REAL (verificada 14-dic-2026)
 >
 > | Servidor | Rol |
 > |---|---|
-> | **162.35.113.166** (vps3603848.trouble-free.net) | **PRODUCCIÓN** — app + engine + **postgres LOCAL** (473K docs, 14.4M chunks). El Caddy manda aijusticia.mx AQUÍ. |
+> | **162.35.113.166** (vps3603848.trouble-free.net) | **PRODUCCIÓN** — app + engine + **postgres LOCAL** (501,279 docs, 19.5M chunks, 67 GB). El Caddy manda aijusticia.mx AQUÍ. |
 > | 192.227.167.147 (RackNerd) | Caddy TLS, reverse_proxy → 162.35.113.166:6234 |
-> | 182.255.84.124 | Postgres PARALELO (397K docs) — al que apunta el .env de la Mac; recibía la ingesta/harvest del flujo viejo |
-> | 66.154.100.25 (bandit) | VPS viejo — hoy auxiliar para harvests; el engine/web ahí NO recibe tráfico público |
+> | 148.135.106.227 (tlamatini) | **STORAGE**: `/srv/backups` (10 dumps), `/srv/archive`, `/srv/corpus`; NFS hacia 162 |
+> | 66.154.100.25 (bandit) | auxiliar de harvests; hoy ocioso (sin cron, sin cosechas desde 6-nov) |
+> | 182.255.84.124 | VPS viejo, **congelado** (su contenido útil ya está en producción; disco al 99%) |
 >
 > **Consecuencias:** (1) deploy de producción = `root@162.35.113.166`;
-> (2) la DB canónica para retrieval/corpus es la LOCAL de 162 — la de 182 es
-> archivo/entrenamiento; (3) export CPT de Tlamatini debe salir de 162.
+> (2) la DB canónica para retrieval/corpus es la LOCAL de 162; (3) export CPT de
+> Tlamatini debe salir de 162.
 
 ---
 
@@ -47,9 +48,9 @@
 │  └─ / (resto)     → Next.js :3000 (aijusticia-  │
 │                     web)                        │
 │                                                 │
-│  LLM: MiniMax-M3 vía https://api.minimax.io/v1  │
+│  LLM: MiniMax-M3.1-Flash vía https://api.minimax.io/v1 (reasoning_effort: low) │
 │  DB: PostgreSQL LOCAL 127.0.0.1:5432            │
-│  473,848 docs · 14.4M chunks                    │
+│  501,279 docs · 19.5M chunks                    │
 │  Cron: DOF diario 11:30 CDMX (dof_diario.sh),   │
 │  backup_db.sh 04:00                             │
 └─────────────────────────────────────────────────┘
@@ -116,7 +117,7 @@ journalctl -u aijusticia-engine -f                # logs
 
 **Engine .env** — `/opt/aijusticia/engine/.env`:
 ```
-LMSTUDIO_BASE_URL=https://api.minimax.io/v1    # MiniMax-M3 (cloud)
+LMSTUDIO_BASE_URL=https://api.minimax.io/v1    # MiniMax-M3.1-Flash (cloud); reasoning_effort: low lo fija chat_stream.py
 PG_HOST=127.0.0.1                              # Postgres LOCAL de 162
 PG_PORT=5432
 PG_DB=aijusticia
@@ -137,11 +138,26 @@ forward `5433`, verificar que nada use `127.0.0.1:5433` en el VPS.
 
 ### 3.4 DB de producción (LOCAL en 162)
 
-PostgreSQL 16 — 397K documentos, 10.6M chunks, ~2.97B tokens.
+PostgreSQL 16 — 501,279 documentos, 19.5M chunks, 67 GB. De esos documentos,
+450,955 tienen chunks (son los buscables); 50,324 no tienen texto ni chunks
+(50,306 son tesis SJF sólo con rubro — ver §5).
 Columnas clave añadidas el 12-oct-2026 (ver scripts):
 - `documentos.titulo_search` — tsvector GENERATED de `titulo`
 - `documentos_chunks.articulo_num` — int, primer artículo del chunk (backfill
   por rangos con regex; índice parcial)
+
+**Clave primaria de `documentos` (restaurada 14-dic-2026).** La tabla de
+producción NO tenía PK ni índice en `id` (el DDL de `setup_db.py` sí lo declara:
+producción se creó con otro DDL). Dos consecuencias, ambas arregladas:
+(1) cada búsqueda por `id` era un seq scan de ~250ms con 2 workers — ahora
+0.13ms; (2) el 27-ago-2026 una copia de otra DB insertó filas con `id` explícito
+y 7,102 ids quedaron repetidos (una tesis SJF y un aviso DOF/gaceta bajo el mismo
+id: la recuperación unía cada chunk a los dos documentos). Se dio id nuevo a la
+fila intrusa (la del 27-ago); el viejo se quedó con su tesis SJF y sus chunks.
+Mapeo viejo→nuevo en la tabla `_rep_ids_duplicados_20261214` (rollback:
+`UPDATE documentos d SET id = r.id_viejo FROM _rep_ids_duplicados_20261214 r
+WHERE d.id = r.id_nuevo`, quitando antes la PK). Las 7,102 filas re-llavadas no
+tienen chunks propios; en ~220 ids los chunks mezclados siguen bajo el id SJF.
 
 Estado por fuente: `GET /corpus/status` (o ver https://aijusticia.mx/estado).
 
@@ -188,9 +204,16 @@ make salud          # chequeo integral (~30s): HTTP + servidores, por SSH
 make salud-full     # + un smoke real del chat
 ```
 Lo mismo corre solo cada 30 min en CI (job `monitor`) y alerta una sola vez
-por conjunto de fallos (`infra/salud_ci.py`): repite a las 12h si persiste.
-Incluye lo que antes pasaba inadvertido: kills por OOM, resultado del
-mantenimiento nocturno, réplica off-site y disco del storage.
+por fallo (`infra/salud_ci.py`): repite a las 12h si persiste, y un fallo que
+sale del reporte no vuelve a alertar. Incluye lo que antes pasaba inadvertido:
+kills por OOM, resultado del mantenimiento nocturno, réplica off-site y disco
+del storage.
+- El mantenimiento se mira **7 noches atrás**, una entrada por noche fallida
+  (evento: una alerta por noche). Con sólo la última, el barrido dominical falló
+  tres domingos seguidos y el lunes decía "noche sin fallos".
+- Si `/corpus/status` no recalcula, el chequeo de frescura del DOF FALLA en vez
+  de dar un "ok" con datos viejos (su caché estuvo congelada del 23-nov al
+  14-dic por un error del propio endpoint).
 
 ### Diagnóstico rápido
 | Síntoma | Causa probable | Fix |
@@ -202,27 +225,43 @@ mantenimiento nocturno, réplica off-site y disco del storage.
 | Correo "OOM recientes" | un proceso nocturno se desbordó | `journalctl -k --since "-30 hours" | grep "Out of memory"`; todo paso nocturno debe correr bajo `systemd-run --scope -p MemoryMax=1500M` |
 | Correo "réplica off-site … sin réplica en curso" | la réplica al storage no se lanzó | `tail /var/log/aijusticia_offsite.log`; espacio en el storage (`backup_db.sh` no lanza con <20GB libres) |
 | `/corpus/status` lento | no debería: recalcula en segundo plano | `journalctl -u aijusticia-engine | grep corpus_status` |
+| `/corpus/status` con `generado` viejo, o "frescura DOF: corpus/status congelado" | un worker no refresca su caché | `systemctl restart aijusticia-engine` y mirar `corpus_status.py` (bandera `_REFRESCANDO`) |
+| ❌ "mantenimiento <fecha>" | un paso nocturno falló esa noche | `grep -B3 -A12 '<fecha>T08:30' /var/log/aijusticia_mantenimiento.log`; si es el barrido `--completo`, dejar la marca `/opt/aijusticia/.estado_limpieza/limpieza_full_pendiente` para que reintente al día siguiente (reanuda donde iba) |
+| Correo "corrida … interrumpida" | el mantenimiento murió sin dejar FALLO ni fin (reinicio del server) | mirar `journalctl -b -1` y relanzar a mano bajo el tope de memoria |
+| El app se reinició solo de madrugada | `apt-daily-upgrade` (dbus/cloud-init/libc) | normal: los servicios vuelven solos; si hay `/var/run/reboot-required`, el kernel nuevo NO aplica hasta reiniciar |
 
 ---
 
-## 5. Corpus — estado y scripts (23 nov 2026)
+## 5. Corpus — estado y scripts (14 dic 2026)
 
-Fuente de verdad: `https://aijusticia.mx/corpus/status` y
-`docs/components/data-consumer.md`.
+Fuente de verdad: `https://aijusticia.mx/corpus/status` (el campo `generado`
+dice cuándo se calculó) y `docs/components/data-consumer.md`.
 
-| Fuente | Docs | Último ingreso | Estado |
-|--------|------|----------------|--------|
-| DOF | 161,975 | diario | ✅ cron 17:30 UTC |
-| SJF | 150,509 | diario | ✅ cron nocturno con watermark |
-| SentenciasEdomex | 63,211 | — | completa de su manifiesto ingestado |
-| SentenciasCDMX | 42,947 | — | completa |
-| UNAM-Tesis | 17,616 | 11-nov | completa |
-| OrdenJuridico (32 estados) | 29,261 | 23-nov | +1,409 recuperadas de 182 |
-| GacetaEstatal | 21,056 | **7-nov** | ❌ **sin cosecha en producción** (scheduler no instalado en 162) |
-| GacetaCDMX | 4,397 | — | |
-| LeyesBiblio | 18 canónicas | **15-oct** | ❌ sin refresco automático (a mano) |
-| LexMX | 317 | agosto | manual |
-| **Total** | **500,868** | | ~19.5M chunks |
+"Con chunks" = documentos que la búsqueda puede devolver. En la mayoría de las
+fuentes `documentos.texto` queda vacío a propósito y el texto vive en los
+chunks: **todo lo que exporte texto (p.ej. el CPT de Tlamatini) debe leer los
+chunks, no `documentos.texto`.**
+
+| Fuente | Docs | Con chunks | Último ingreso | Estado |
+|--------|------|-----------:|----------------|--------|
+| DOF | 162,217 | 162,217 | diario (última edición 11-dic) | ✅ cron 17:30 UTC; cada edición entra el día siguiente |
+| SJF | 150,678 | 100,372 | diario | ⚠️ cron nocturno con watermark; **50,306 son sólo rubro** (sin texto ni chunks) |
+| SentenciasEdomex | 63,211 | 63,211 | 23-sep | completa |
+| SentenciasCDMX | 42,947 | 42,932 | 15-sep | completa |
+| OrdenJuridico (32 estados) | 29,261 | 29,261 | 23-nov | estática (leyes estatales) |
+| GacetaEstatal | 21,056 | 21,054 | **7-nov** | ❌ **sin cosecha en producción** (scheduler no instalado en 162) |
+| UNAM-Tesis | 17,616 | 17,616 | 6-nov | completa |
+| GacetaCDMX | 4,397 | 4,396 | 18-sep | estática |
+| Sentencias Chiapas, BC, Qro, Sonora | 7,174 | 7,174 | sep | completas de su manifiesto |
+| LeyesBiblio | 1,143 | 1,143 | **15-oct** | ❌ sin refresco automático (a mano) |
+| Otras (SCJN-Libros, JustiaEstatal, LexMX, doctrina, preguntas) | 1,579 | 1,579 | ago–sep | estáticas |
+| **Total** | **501,279** | **450,955** | | 19.49M chunks |
+
+Las 50,306 tesis SJF sin cuerpo tienen `registro_sjf` y `url_origen`: se
+recuperan con `data/ingestion/enriquecer_sjf.py` (descarga el texto del endpoint
+de detalle). Antes de correrlo hay que corregir su criterio de "ya enriquecida"
+(hoy mira `texto`; debe mirar si tiene chunks, o volverá a bajar 90 mil tesis
+que ya los tienen).
 
 ### Mantenimiento del corpus (cada paso con tope de memoria y plazo)
 ```bash
@@ -243,11 +282,11 @@ chunks y pisan texto limpio con texto crudo (Nov 2026: 4.6M de filas por noche).
 
 | Componente | Valor |
 |------------|-------|
-| LLM | MiniMax-M3 (cloud, razonador — emite `<think>` que el engine purga) |
+| LLM | MiniMax-M3.1-Flash (cloud, `reasoning_effort: low`; M3 forzaba razonamiento y devolvía streams vacíos) |
 | Chat | 2 agentes: Izel (conversacional, streaming SSE) + Bibliotecario (leyes) |
 | Streaming | `POST /chat/stream` — eventos `token`/`laws`/`done`/`reset` |
 | Embeddings | desactivados; recuperación 100% FTS español (GIN tsvector) |
-| DB | PostgreSQL 16 — 397K docs, 10.6M chunks (182.255.84.124) |
+| DB | PostgreSQL 16 local de 162 — 501,279 docs, 19.5M chunks (ver §3.4 y §5) |
 
 ### Guardas del chat (implementadas en chat_stream.py)
 - Purga de caracteres CJK por token (M3 desliza chino en español)
@@ -302,6 +341,21 @@ Ver `tohil/` (Makefile, configs Soup, eval_bateria.py) y `docs/`.
 - [ ] Fase D: compartir dossiers con abogados + audit log + directorio
 - [x] ~~Monitoreo externo~~ — CI monitor cada 30 min, integral, con alertas deduplicadas
 - [x] ~~Respaldos de la DB~~ — diario, verificado, con réplica off-site
+- [ ] **50,306 tesis SJF sin cuerpo** (sólo rubro): corregir `enriquecer_sjf.py`
+      (saltar las que ya tienen chunks) y correrlo bajo el tope del mantenimiento.
+- [ ] **Ids duplicados, segunda parte**: las 7,102 filas re-llavadas el 14-dic
+      (DOF/gaceta) no tienen chunks propios y en ~220 ids los chunks siguen
+      mezclados bajo la tesis SJF: re-ingerir esos documentos desde su `url_origen`.
+- [ ] **Reinicios pendientes de kernel** (unattended-upgrades ya instaló): 162
+      (corre 7.0.0-38, instalados hasta -48 + libc6 + dbus), storage (5.15.0-88),
+      RackNerd. Un reinicio son ~1–2 min de caída: elegir el momento.
+- [ ] RackNerd (Caddy): disco al 85% (1.4 GB libres); swap casi lleno.
+- [ ] 182: disco al 99% y sigue corriendo su cron diario (06:30 UTC) y el
+      engine/web; cancelar el VPS (antes, revisar qué hace `vps3610288` ahí).
+- [ ] 66 (bandit): ocioso desde el 6-nov (sin cron, sin cosechas); decidir si se
+      apaga o se usa para la cosecha de gacetas.
+- [ ] Export CPT: `prep_cpt_completo.py` lee `documentos.texto`, vacío en 334K
+      documentos — debe armar el texto desde los chunks.
 - [ ] CPT Tlamatini v1: exportar el corpus desde 162 (`prep_cpt_completo.py`)
 - [ ] Voz (TTS/STT) en el chat — sesión 3 del plan de rediseño
 - [ ] RackNerd (Caddy): disco al 80% y swap casi lleno

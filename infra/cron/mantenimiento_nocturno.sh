@@ -40,9 +40,14 @@ run() {  # run <minutos máx> <log> <comando...>
 echo "$(date -u +%FT%TZ) ===== mantenimiento nocturno =====" >> "$LOG"
 
 # 1) Limpieza del corpus. Cada noche: incremental (sólo lo actualizado en 48h).
-#    Los domingos: barrido completo reanudable de toda la tabla.
-if [ "$(date +%u)" = "7" ]; then
-  run 360 "$LOG" $PY scripts/quality/limpieza_profunda.py --completo
+#    Los domingos, o cuando exista la marca limpieza_full_pendiente: barrido
+#    completo reanudable de toda la tabla. La marca se borra sólo si terminó;
+#    si se queda sin tiempo, sigue a la noche siguiente desde donde iba.
+ESTADO=/opt/aijusticia/.estado_limpieza
+if [ "$(date +%u)" = "7" ] || [ -e "$ESTADO/limpieza_full_pendiente" ]; then
+  if run 360 "$LOG" $PY scripts/quality/limpieza_profunda.py --completo; then
+    rm -f "$ESTADO/limpieza_full_pendiente"
+  fi
 else
   run 180 "$LOG" $PY scripts/quality/limpieza_profunda.py
 fi

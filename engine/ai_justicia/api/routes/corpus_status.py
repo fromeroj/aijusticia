@@ -160,8 +160,12 @@ def corpus_status():
     """
     global _REFRESCANDO
     with _lock:
-        cache, vencido = _CACHE, time.time() - _CACHE_AT > CACHE_TTL
-        lanzar = vencido and not _REFRESCANDO
+        cache = _CACHE
+        # `lanzar` sólo si hay algo que entregar: sin cache se calcula abajo en la
+        # misma petición y se devuelve SIN hilo. (Hasta el 14-dic-2026 la primera
+        # petición marcaba _REFRESCANDO y regresaba sin limpiarlo: cada worker
+        # quedaba congelado en su primer cálculo hasta el siguiente reinicio.)
+        lanzar = cache is not None and time.time() - _CACHE_AT > CACHE_TTL and not _REFRESCANDO
         if lanzar:
             _REFRESCANDO = True
     if cache is None:

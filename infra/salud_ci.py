@@ -5,16 +5,18 @@ Un monitor cada 30 min sobre una falla que dura horas manda decenas de correos
 idénticos, y eso entrena a la gente a ignorarlos. Este wrapper conserva la
 memoria de lo ya alertado y decide el exit code así:
 
-  - hay fallos y el conjunto es DISTINTO del último alertado   → exit 1 (correo)
-  - hay fallos, es el mismo conjunto y pasaron 12h del aviso   → exit 1 (recordatorio)
-  - hay fallos, es el mismo conjunto y aún no pasan 12h        → exit 0 (el fallo
+  - hay un fallo que NO estaba en el último aviso            → exit 1 (correo)
+  - hay fallos, ninguno nuevo y pasaron 12h del aviso        → exit 1 (recordatorio)
+  - hay fallos, ninguno nuevo y aún no pasan 12h             → exit 0 (el fallo
     queda impreso en el log; no se repite el correo)
+  - un fallo que SALE del reporte (se arregló, o una noche mala cumple 7 días)
+    no es noticia: nunca vuelve a alertar por eso
   - si TODOS los fallos son de evento puntual (un kill por OOM ya ocurrido),
     nunca hay recordatorio: se avisó una vez y ya
   - sin fallos → exit 0 y se limpia la memoria
 
 El conjunto de fallos incluye el detalle: un kill por OOM a una hora nueva es
-un conjunto nuevo y vuelve a alertar de inmediato.
+un fallo nuevo y vuelve a alertar de inmediato.
 
 La memoria es un archivo JSON (--estado) que el workflow guarda y recupera de
 la cache de Actions (ver .github/workflows/ci.yml).
@@ -46,17 +48,19 @@ def decidir(fallos: list[str], previo: dict, ahora: float, recordables: bool = T
     """
     if not fallos:
         return {}, 0, "sin fallos" + (" — se limpia la memoria de alertas" if previo else "")
-    mismo = previo.get("fallos") == fallos
-    if not mismo:
+    previos = previo.get("fallos", [])
+    nuevos = [f for f in fallos if f not in previos]
+    if nuevos:
         return ({"fallos": fallos, "desde": ahora, "notificado": ahora}, 1,
-                "conjunto de fallos NUEVO: se alerta")
+                f"fallo(s) NUEVO(S) ({len(nuevos)}): se alerta")
+    # sin fallos nuevos: si el conjunto cambió es sólo porque salió lo ya avisado
     if not recordables:
-        return dict(previo), 0, (f"evento puntual ya alertado; sigue visible "
-                                 f"(sin recordatorios)")
+        return dict(previo, fallos=fallos), 0, (f"evento puntual ya alertado; sigue visible "
+                                                 f"(sin recordatorios)")
     if ahora - previo.get("notificado", 0) >= RECORDAR_CADA_H * 3600:
-        estado = dict(previo, notificado=ahora)
+        estado = dict(previo, fallos=fallos, notificado=ahora)
         return estado, 1, f"persiste desde hace {(ahora - previo.get('desde', ahora)) / 3600:.1f}h: recordatorio"
-    estado = dict(previo)
+    estado = dict(previo, fallos=fallos)
     return estado, 0, (f"ya alertado hace {(ahora - previo.get('notificado', ahora)) / 3600:.1f}h: "
                        "no se repite el correo")
 

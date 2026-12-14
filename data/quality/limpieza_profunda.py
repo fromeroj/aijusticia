@@ -345,6 +345,13 @@ def main():
     t0 = time.time()
     with psycopg.connect(settings.psycopg_dsn) as conn:
         cur = conn.cursor()
+        if opts.completo:
+            # El barrido recorre TODA la tabla con regex: una página puede tardar
+            # minutos en tramos sin nada sucio. El rol de la app corta a los 90s
+            # (statement_timeout) y así murió el barrido de tres domingos seguidos
+            # (29-nov, 6-dic, 13-dic), siempre en su primera consulta. El plazo
+            # real lo pone el mantenimiento (timeout 360m).
+            cur.execute("SET statement_timeout = '120min'")
         titulo = _columna(cur, "documentos", "titulo_search")
         search = _columna(cur, "documentos_chunks", "texto_search")
         nombre = lambda c: "generada" if c else ("manual" if c is False else "ausente")  # noqa: E731

@@ -16,6 +16,12 @@ Qué aprendió este script (cada chequeo nació de una falla real que nadie vio)
   - OOM recientes       → el mantenimiento nocturno asfixió la máquina tres veces
                           (10, 22, 23 nov 2026) sin que ningún chequeo lo viera.
   - mantenimiento       → un paso nocturno que falla debe verse al día siguiente.
+                          Mirar sólo la última noche lo escondía: el barrido
+                          dominical falló tres domingos seguidos (nov-dic 2026)
+                          y el lunes ya parecía "noche sin fallos".
+  - corpus/status       → su caché quedó congelada desde el 23-nov por un error
+                          del propio endpoint: la frescura del DOF se leía de un
+                          dato viejo y el chequeo daba "ok" sin mirar nada.
   - sin pgrep remotos sin corchetes: el patrón se matchea a sí mismo por SSH y
     da un "ok" falso (el viejo chequeo del harvest llevaba semanas en falso verde).
 """
@@ -38,6 +44,9 @@ SSH_PROD = "root@162.35.113.166"
 SSH_AUX = "root@66.154.100.25"
 SSH_STORAGE = "root@148.135.106.227"
 SSH_TIMEOUT = 25
+# /corpus/status recicla su caché cada 15 min. Más viejo que esto es que se
+# congeló (le pasó 21 días por un error del endpoint): sus números no sirven.
+CORPUS_CONGELADO_S = 45 * 60
 
 RESULTADOS: list[dict] = []
 
@@ -105,15 +114,28 @@ def corpus_status() -> dict:
     return _CORPUS["datos"]
 
 
+def _corpus_congelado() -> bool:
+    """True si /corpus/status no está recalculando: sus números son un retrato viejo."""
+    try:
+        generado = datetime.fromisoformat(corpus_status()["generado"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    return time.time() - generado.timestamp() > CORPUS_CONGELADO_S
+
+
 def c_corpus():
     t = corpus_status()["totales"]
     docs, chunks = t["documentos"], t["chunks"]
+    nota = " · CONGELADO" if _corpus_congelado() else ""
     if docs < 400_000:
-        return "warn", f"{docs:,} docs (¿bajó?)"
-    return "ok", f"{docs:,} docs · {chunks/1e6:.1f}M chunks"
+        return "warn", f"{docs:,} docs (¿bajó?){nota}"
+    return "ok", f"{docs:,} docs · {chunks/1e6:.1f}M chunks{nota}"
 
 
 def c_frescura_dof():
+    if _corpus_congelado():
+        # sin números de hoy no hay frescura que valga: dar "ok" sería inventar
+        return "fail", "corpus/status congelado (no recalcula): la frescura del DOF no se puede leer"
     f = next((x for x in corpus_status().get("fuentes", []) if x["fuente"] == "DOF"), None)
     if not f:
         return "fail", "fuente DOF ausente"
@@ -179,6 +201,8 @@ def c_carga_162():
 # puntual, no una condición persistente: se alerta una vez (recordar=False) y
 # un kill nuevo alerta de inmediato porque cambia el detalle del chequeo.
 OOM_HORAS = 30
+# Noches de mantenimiento que se reportan (ver c_mantenimiento).
+MANT_NOCHES = 7
 
 
 def c_oom_recientes():
@@ -195,20 +219,77 @@ def c_oom_recientes():
     return "fail", f"{len(lineas)} kill(s) por OOM: " + ", ".join(det[-3:])
 
 
+_NOCHES: list | None = None
+
+
+def _noches_mantenimiento() -> list[dict]:
+    """Últimas MANT_NOCHES corridas: inicio, pasos fallidos y si terminaron."""
+    global _NOCHES
+    if _NOCHES is not None:
+        return _NOCHES
+    out = ssh(SSH_PROD, "tail -n 6000 /var/log/aijusticia_mantenimiento.log 2>/dev/null")
+    corridas, actual = [], None
+    for linea in (out or "").splitlines():
+        if "===== mantenimiento nocturno =====" in linea:
+            actual = {"inicio": linea[:20], "fallos": [], "fin": False}
+            corridas.append(actual)
+        elif actual is not None:
+            if "FALLO rc=" in linea:
+                paso = re.sub(r".*FALLO rc=\S+: ", "", linea)
+                for prefijo in (".venv/bin/python ", "scripts/quality/", "scripts/ingestion/"):
+                    paso = paso.replace(prefijo, "")
+                actual["fallos"].append(paso)
+            elif "fin del mantenimiento" in linea:
+                actual["fin"] = True
+    _NOCHES = corridas[-MANT_NOCHES:]
+    return _NOCHES
+
+
+def c_noche_mala(noche: dict):
+    """EVENTO: una noche cuyo mantenimiento tuvo pasos fallidos. Una alerta por noche."""
+    return "fail", "falló: " + ", ".join(sorted(set(noche["fallos"])))
+
+
 def c_mantenimiento():
-    """Resultado de la última corrida del mantenimiento nocturno."""
-    out = ssh(SSH_PROD,
-              "awk '/===== mantenimiento nocturno =====/{n=0} {l[n++]=$0} "
-              "END{for(i=0;i<n;i++) print l[i]}' /var/log/aijusticia_mantenimiento.log 2>/dev/null")
-    if not out:
+    """Estado de la última corrida (las noches fallidas se reportan aparte, una por noche)."""
+    corridas = _noches_mantenimiento()
+    if not corridas:
         return None, None   # todavía no corre con el formato nuevo
-    lineas = out.splitlines()
-    fallos = [re.sub(r".*FALLO rc=\S+: ", "", l) for l in lineas if "FALLO rc=" in l]
-    if fallos:
-        return "warn", "falló: " + "; ".join(f[:48] for f in fallos[-2:])
-    if not any("fin del mantenimiento" in l for l in lineas):
-        return "warn", "en curso o interrumpido"
+    ultima = corridas[-1]
+    if ultima["fallos"]:
+        return "warn", f"última corrida ({ultima['inicio'][:10]}) con pasos fallidos"
+    if not ultima["fin"]:
+        # en curso es normal a media mañana; sin "fin" ni FALLO horas después,
+        # la mataron por fuera (reinicio, corte de luz)
+        try:
+            inicio = datetime.strptime(ultima["inicio"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            horas = (datetime.now(timezone.utc) - inicio).total_seconds() / 3600
+        except ValueError:
+            horas = 0.0
+        if horas > 6:
+            return "fail", f"corrida del {ultima['inicio'][:10]} interrumpida (sin fin ni FALLO)"
+        return "warn", "en curso"
     return "ok", "noche sin fallos"
+
+
+def chequear_mantenimiento():
+    """Una entrada por noche fallida de las últimas MANT_NOCHES + el estado de la última.
+
+    Mirar sólo la última noche escondía el problema: el barrido dominical falló
+    tres domingos seguidos (29-nov, 6-dic, 13-dic 2026) y el lunes a las 08:31
+    el chequeo volvía a decir "noche sin fallos". Cada noche es un EVENTO
+    (recordar=False): alerta una vez y sale del reporte sola a los 7 días.
+    """
+    try:
+        noches = _noches_mantenimiento()
+    except Exception as e:
+        check("mantenimiento nocturno", lambda: ("fail", f"no se pudo leer el log: {str(e)[:100]}"))
+        return
+    for noche in noches:
+        if noche["fallos"]:
+            check(f"mantenimiento {noche['inicio'][:10]}",
+                  lambda n=noche: c_noche_mala(n), recordar=False)
+    check("mantenimiento nocturno", c_mantenimiento, recordar=False)
 
 
 def c_backup():
@@ -310,7 +391,7 @@ def correr(sin_ssh: bool = False, full: bool = False) -> list[dict]:
     if not sin_ssh:
         check("servicios 162 (engine/web/pg)", c_servicios_162)
         check(f"OOM recientes ({OOM_HORAS}h)", c_oom_recientes, recordar=False)
-        check("mantenimiento nocturno", c_mantenimiento)
+        chequear_mantenimiento()
         check("disco 162", c_disco_162)
         check("carga 162", c_carga_162)
         check("dump local", c_backup)
