@@ -22,6 +22,9 @@ Qué aprendió este script (cada chequeo nació de una falla real que nadie vio)
   - corpus/status       → su caché quedó congelada desde el 23-nov por un error
                           del propio endpoint: la frescura del DOF se leía de un
                           dato viejo y el chequeo daba "ok" sin mirar nada.
+  - certificado TLS     → Caddy renueva solo… salvo cuando no puede: el 14-dic-2026
+                          llevaba 707 renovaciones en cola sin intentarse (metadatos
+                          truncados en su storage) y el cert vencía en 25 días.
   - sin pgrep remotos sin corchetes: el patrón se matchea a sí mismo por SSH y
     da un "ok" falso (el viejo chequeo del harvest llevaba semanas en falso verde).
 """
@@ -47,6 +50,9 @@ SSH_TIMEOUT = 25
 # /corpus/status recicla su caché cada 15 min. Más viejo que esto es que se
 # congeló (le pasó 21 días por un error del endpoint): sus números no sirven.
 CORPUS_CONGELADO_S = 45 * 60
+# Caddy renueva el certificado unas 3 semanas antes de vencer (ARI). Si a esta
+# cantidad de días sigue siendo el mismo, la renovación está atorada.
+CERT_ALERTA_DIAS = 21
 
 RESULTADOS: list[dict] = []
 
@@ -92,6 +98,21 @@ def ssh(host: str, cmd: str, timeout: int = SSH_TIMEOUT) -> str:
 
 def c_web():
     return http(f"{PROD}/")
+
+
+def c_certificado():
+    """Días que le quedan al certificado que sirve el dominio principal."""
+    import socket
+    import ssl
+    host = PROD.split("://", 1)[1]
+    with socket.create_connection((host, 443), timeout=20) as s:
+        with ssl.create_default_context().wrap_socket(s, server_hostname=host) as tls:
+            vence = datetime.strptime(" ".join(tls.getpeercert()["notAfter"].split()),
+                                      "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
+    dias = (vence - datetime.now(timezone.utc)).days
+    nota = f"certificado de {host} vence en {dias}d ({vence:%d-%b-%Y})"
+    # más de CERT_ALERTA_DIAS: Caddy aún está en plazo de renovar por su cuenta
+    return ("ok" if dias > CERT_ALERTA_DIAS else "fail"), nota
 
 
 def c_engine_health():
@@ -384,6 +405,7 @@ def correr(sin_ssh: bool = False, full: bool = False) -> list[dict]:
     RESULTADOS.clear()
     print("== SALUD AI JUSTICIA ==", datetime.now().strftime("%Y-%m-%d %H:%M %Z"), flush=True)
     check("web aijusticia.mx", c_web)
+    check("certificado TLS", c_certificado)
     check("engine /health + LLM", c_engine_health)
     check("corpus (docs/chunks)", c_corpus)
     check("frescura DOF (cron diario)", c_frescura_dof)

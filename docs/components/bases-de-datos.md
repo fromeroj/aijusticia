@@ -6,16 +6,34 @@
 ## DB PRODUCCIÓN — local en 162.35.113.166
 - Postgres 16, `127.0.0.1:5432`, db/user `aijusticia` (password en
   `/opt/aijusticia/engine/.env`; expuesta por TCP sólo a 66.154.100.25 con scram).
-- **500,868 documentos · ~19.5M chunks** (23-nov-2026). La única que sirve al chat.
-- Schema: `documentos` (con `titulo_search` GENERATED), `documentos_chunks`
-  (**sin columna `id`**; `texto_search` GENERATED; `articulo_num` puede ser NULL),
+- **501,279 documentos · 19.49M chunks · 67 GB** (14-dic-2026). La única que
+  sirve al chat. Buscables (con chunks): **450,955**; los otros 50,324 no tienen
+  texto ni chunks (50,306 son tesis SJF sólo con rubro).
+- **`documentos.texto` está vacío a propósito en 334K documentos**: el texto de
+  esos vive sólo en los chunks. Lo que exporte texto (CPT de Tlamatini) debe
+  leer los chunks.
+- Schema: `documentos` (**PK `id`**, con `titulo_search` GENERATED),
+  `documentos_chunks` (**PK `(documento_id, ordinal)`, sin columna `id`**;
+  `texto_search` GENERATED; `articulo_num` puede ser NULL),
   `actores`, `bufetes`, `dossiers`, `citas`, `source_health`,
   `ingestion_watermarks`, `pending_jobs`, …
-- Dos particularidades que rompen cosas si se olvidan:
+  El DDL de `data/ingestion/setup_db.py` NO es el de producción (declara una
+  columna `id` en chunks e índices que aquí no existen): la verdad es `\d` en 162.
+- Tres particularidades que rompen cosas si se olvidan:
   - `dossiers` tiene **FORCE ROW LEVEL SECURITY** → `pg_dump` sólo funciona como
     superuser (`sudo -u postgres`). Con el rol de la app el dump se trunca ahí.
   - `ingestion_watermarks` debe tener **PRIMARY KEY (fuente)** → sin ella ningún
     watermark se guarda y cada corrida nocturna re-rastrea todo (y muere al final).
+  - El rol `aijusticia` tiene **`statement_timeout = 90s`** → cualquier consulta
+    larga hecha con el DSN de la app muere a los 90s (el barrido de limpieza
+    murió así tres domingos seguidos; ahora pone el suyo en modo `--completo`).
+- **Clave primaria de `documentos` (14-dic-2026).** Hasta ese día la tabla no
+  tenía PK ni índice en `id`: cada búsqueda por id era un seq scan (~250 ms con
+  2 workers) y 7,102 ids estaban repetidos desde el 27-ago (una tesis SJF y un
+  aviso DOF/gaceta bajo el mismo id). Se dio id nuevo a la fila del 27-ago y se
+  restauró la PK en línea. Mapeo viejo→nuevo: `_rep_ids_duplicados_20261214`.
+  Pendiente: esas 7,102 filas no tienen chunks propios y en ~220 ids los chunks
+  siguen mezclados bajo la tesis SJF (re-ingerir desde `url_origen`).
 - Respaldos: `data/ingestion/backup_db.sh` (cron 04:00 UTC): dump verificado,
   retención local de 3, réplica off-site al storage por rsync sobre SSH.
 

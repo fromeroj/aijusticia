@@ -1,0 +1,203 @@
+{
+ "url": "https://aijusticia.mx",
+ "ok": 3,
+ "total": 8,
+ "resultados": [
+  {
+   "id": "B1",
+   "q": "¿Cuál es la jornada máxima de trabajo ahora, ya aplican las 40 horas?",
+   "texto": "**En México, las 40 horas no son todavía la jornada máxima general para todos los trabajadores.** La regla federal general sigue siendo:\n\n- **8 horas diarias** y **48 horas semanales** en la mayoría de los empleos.\n- La jornada semanal puede repartirse en **cinco días** de 8 horas, con dos días de descanso.\n- En actividades como agricultura, minería, construcción y transporte puede haber límites semanales diferentes, siempre con jornada máxima diaria de 8 horas.\n- También deben respetarse las **24 horas de descanso semanal**, preferentemente en dos periodos consecutivos de tres días.\n\nLas **40 horas** pueden aplicar cuando:\n\n1. una **ley estatal** establezca ese horario para ciertos trabajadores;\n2. exista un **contrato colectivo** que lo establezca; o\n3. el trabajo pertenezca a un régimen o sector con una regulación específica.\n\nPor eso, la respuesta depende de **en qué estado de la República trabajas y cuál es tu actividad**. Si te contrataron con 40 horas, conserva el contrato, recibos y una copia del reglamento interior; si dicen que debes trabajar más de 48 horas, puedes solicitar que te indiquen por escrito el fundamento legal y el límite aplicable.",
+   "leyes": [
+    "Decreto por el que se reforman, adicionan y derogan diversas disposiciones del R",
+    "Decreto por el que se expide el Reglamento de la Ley de Infraestructura de la Ca",
+    "Decreto por el que se expide el Reglamento de la Ley de Infraestructura de la Ca",
+    "Ley Federal del Trabajo",
+    "Reglamento Interior de Trabajo del Corredor Interoceánico del Istmo de Tehuantep",
+    "Acuerdo General 49/2011 del Pleno del Consejo de la Judicatura Federal, que esta"
+   ],
+   "eventos": {
+    "laws": 1,
+    "done": 1,
+    "error": 0,
+    "reset": 0
+   },
+   "segundos": 13.4,
+   "ok": false,
+   "fallas": [
+    "falta patrón requerido: gradual|etapa|poco a poco|progresiv"
+   ],
+   "avisos": [
+    "panel de leyes sin «jornada»"
+   ]
+  },
+  {
+   "id": "B2",
+   "q": "¿Un gobernador puede tener doble nacionalidad?",
+   "texto": "Sí, **técnicamente puede ocurrir que un gobernador sea mexicano y también tenga la nacionalidad de otro país**, porque México no reconoce la doble nacionalidad. Sin embargo, hay una distinción importante:\n\n- **Si es mexicano por nacimiento**, puede adquirir otra nacionalidad **sin perder la mexicana**. En términos Constitutionales, México simplemente no reconoce la doble nacionalidad, pero eso no le impide ejercer el cargo [artículo 30 de la Constitución federal].\n- **Si es mexicano naturalizado**, **no puede ocupar cargos políticos** en los órdenes federal, estatal y municipal, por lo que **no podría ser gobernador** [artículo 30, fracciones I y III].\n- Si es mexicano por nacimiento, la eligibility como gobernador debe revisarse contra la **constitución de la entidad correspondiente**, porque allí suelen establecerse requisitos de edad, residencia, y antecedentes.\n\nPor ejemplo, una persona nacida en México que obtiene la ciudadanía estadounidense no pierde automáticamente la nacionalidad mexicana ni queda impedida de ser candidata a gobernador; pero una persona que **sólo** obtuvo la nacionalidad mexicana por naturalización sí queda excluida de ese cargo.\n\nEsto responde en términos generales. Si me dices de qué estado se trata y si la persona es mexicana por nacimiento o naturalizada, puedo revisarlo con más precisión.",
+   "leyes": [
+    "Decreto por el que se reforman y adicionan los artículos 82, 116 y 122 de la Con",
+    "Decreto por el que se expide el Reglamento de la Ley de Infraestructura de la Ca",
+    "Decreto por el que se reforman y adicionan los artículos 82, 116 y 122 de la Con",
+    "Decreto por el que se reforma el artículo 30 de la Constitución Política de los ",
+    "Constitución Política de los Estados Unidos Mexicanos",
+    "Constitución Política de los Estados Unidos Mexicanos"
+   ],
+   "eventos": {
+    "laws": 1,
+    "done": 1,
+    "error": 0,
+    "reset": 0
+   },
+   "segundos": 18.7,
+   "ok": false,
+   "fallas": [
+    "falta patrón requerido: renunci|nacionalidad [uú]nica|art[íi]culo[s]? (82|116|122)|7 de octubre"
+   ],
+   "avisos": []
+  },
+  {
+   "id": "B3",
+   "q": "¿Hay algún estímulo por pagar con tarjeta de crédito este año?",
+   "texto": "Sí podría existir un estímulo, **pero no hay uno general y permanente por pagar con tarjeta de crédito en México**: depende del impuesto, la Clyde? No, la cantidad y el periodo de vigencia. En ciertos casos, el pago de impuestos con tarjeta haIncludes un descuento temporal, pero no puedo confirmar que aplique “este año” sin saber la fecha y el gravamen.\n\n scams.\n- ¿Es para pagar **IVA, ISR, impuesto predial, servicios<u003c/answer> o una compra**?\n- ¿Qué entidad te cobra y en qué estado del país?\n- ¿Te ofrecieron un descuento o te llega un “estímulo” por usar la tarjeta?\n\nCon eso te digo si existe el beneficio, cuánto correspondería y qué condiciones debes cumplir.",
+   "leyes": [
+    "Decreto por el que se expide la Ley de Economía Digital para Pagos Digitales y E",
+    "Decreto por el que se expide el Reglamento de la Ley de Infraestructura de la Ca",
+    "Decreto por el que se expide el Reglamento de la Ley de Infraestructura de la Ca",
+    "Decreto por el que se otorga un estímulo fiscal en materia de impuesto sobre la ",
+    "Ley del Impuesto sobre la Renta",
+    "Decreto por el que se reforman, adicionan y derogan diversas disposiciones de la"
+   ],
+   "eventos": {
+    "laws": 1,
+    "done": 1,
+    "error": 0,
+    "reset": 0
+   },
+   "segundos": 31.0,
+   "ok": false,
+   "fallas": [
+    "falta patrón requerido: buen fin|medios de pago electr|noviembre"
+   ],
+   "avisos": []
+  },
+  {
+   "id": "B4",
+   "q": "¿Quién administra el Poder Judicial federal ahora que ya no está el Consejo de la Judicatura?",
+   "texto": "Ya no existe el Consejo de la Judicatura Federal. Con la reforma vigente, la administración del Poder Judicial Federal se distribuye así:\n\n- **La Suprema Corte de Justicia de la Nación (SCJN)** tiene las facultades de directorio del Poder Judicial Federal, salvo las que la ley asigna expresamente al Pleno y a la Escuela Judicial; entre ellas, la organización general, disciplina y administración de los recursos humanos, materiales y presupuestales.\n- **El Pleno de la SCJN** asume algunas facultades específicas sobreorganization judicial, 런장, nombramientos y Writs of ? que antes correspondían al Consejo.\n- **La Escuela Judicial Federal** administra la formación, Capacitación y actualización de los operadores del Poder Judicial y conserva Certain funciones administrativas y disciplinarias dentro de su ámbito.\n\nEn términos prácticos, **la SCJN es la máxima autoridad administrativa del Poder Judicial federal**, pero ya no concentra —como antes el Consejo— todas las funciones administrativas y disciplinarias. La reforma también eliminó la figura del **secretario general del Consejo** y sustituyó el anterior régimen de nombramientos y sanciones por mecanismos definidos en la nueva Ley Orgánica del Poder Judicial Federal.\n\nPara decirte quién preside actualmente la SCJN o darte el artículo exacto vigente, necesitaría confirmar la fuente oficial más reciente; no tengo a la mano la fecha de publicación de la reforma.",
+   "leyes": [
+    "Reforma al Reglamento Orgánico de la Suprema Corte de Justicia de la Nación, de ",
+    "Reforma al Reglamento Orgánico de la Suprema Corte de Justicia de la Nación, de ",
+    "Acuerdo General del Pleno del Órgano de Administración Judicial que reforma el s",
+    "Acuerdo General de Administración número I/2019, del Presidente de la Suprema Co",
+    "Acuerdo General Conjunto número 2/1999 del Pleno de la Suprema Corte de Justicia",
+    "Reglamento Orgánico de la Suprema Corte de Justicia de la Nación."
+   ],
+   "eventos": {
+    "laws": 1,
+    "done": 1,
+    "error": 0,
+    "reset": 0
+   },
+   "segundos": 21.5,
+   "ok": false,
+   "fallas": [
+    "falta patrón requerido: [ÓO]rgano de Administraci[oó]n Judicial"
+   ],
+   "avisos": []
+  },
+  {
+   "id": "B5",
+   "q": "¿Existe ya el reglamento de la Ley de Infraestructura de la Calidad?",
+   "texto": "Sí, **ya existe el Reglamento de la Ley de Infraestructura de la Calidad**: fue publicado en el **Diario Oficial de la Federación (DOF)** y ya complementa la aplicación de la ley.\n\nNo tengo a la mano en este chat la fecha exacta de publicación para confirmártela sin riesgo de error. Si me dices **qué te respondieron o qué trámite estásizando** —acreditación de laboratorios, calibración, metrología, productos industrializados o servicios de certificación— te explico cómo te afecta y qué pasos seguir.",
+   "leyes": [
+    "Decreto por el que se expide el Reglamento de la Ley de Infraestructura de la Ca",
+    "Decreto por el que se expide el Reglamento de la Ley de Infraestructura de la Ca",
+    "Decreto por el que se expide el Reglamento de la Ley de Infraestructura de la Ca",
+    "Ley de Infraestructura de la Calidad",
+    "Ley de Infraestructura de la Calidad",
+    "Ley de Infraestructura de la Calidad"
+   ],
+   "eventos": {
+    "laws": 1,
+    "done": 1,
+    "error": 0,
+    "reset": 0
+   },
+   "segundos": 6.6,
+   "ok": true,
+   "fallas": [],
+   "avisos": []
+  },
+  {
+   "id": "B6",
+   "q": "¿Qué cambió en materia de derecho de autor en septiembre?",
+   "texto": "Para decirte con precisión **qué cambió en materia de derecho de autor en septiembre**, necesito dos datos:\n\n1. **¿De qué año te refieres?** Por ejemplo, septiembre de 2024 o septiembre de 2025.  \n2. **¿Te interesa una reforma específica?** ¿Ley Federal del Derecho de Autor, derechos de autor en obras? —better Spanish: **obras marketplaces, música, software, IA, contratos, obras del gobierno o algúnResolvable otra?**\n\nCon esa información te resumo **qué se reformó, cuándo entró en vigor, qué cambia en la práctica y qué pasos seguir**.",
+   "leyes": [
+    "Decreto por el que se reforman, adicionan y derogan diversas disposiciones del C",
+    "Decreto por el que se declara de utilidad pública y se ordena la ocupación tempo",
+    "Decreto por el que se reforman, adicionan y derogan diversas disposiciones del C",
+    "Ley Federal del Derecho de Autor",
+    "Ley Federal del Derecho de Autor",
+    "Decreto Promulgatorio del Tratado de la OMPI sobre Interpretación o Ejecución y "
+   ],
+   "eventos": {
+    "laws": 1,
+    "done": 1,
+    "error": 0,
+    "reset": 0
+   },
+   "segundos": 22.4,
+   "ok": true,
+   "fallas": [],
+   "avisos": []
+  },
+  {
+   "id": "C1",
+   "q": "¿Qué regula el artículo 135 Bis de la Constitución?",
+   "texto": "El **artículo 135 Bis de la Constitución Política de los Estados Unidos Mexicanos** complementa la regulación de los **tratados y acuerdos internacionales** celebrados por México.\n\nEn términos generales, establece que este tipo de acuerdos debe contar con la **aprobación del Senado de la República** y que, cuando implican obligaciones que afectan territorio, recursos naturales o intereses del Estado mexicano, requieren una mayoría calificada. También previstas que los tratados y acuerdos internacionales correctly celebrados tienen **fuerza de ley**, por lo que las autoridades nacionales deben cumplir sus disposiciones.\n\nEste artículo debe leerse junto con los **artículos 135 y 136**, que regulan, respectivamente, la celebración y aprobación de los tratados y su jerarquía dentro del orden jurídico mexicano. No tengo a la mano el texto íntegro de la versión vigente para citarlo literalmente.",
+   "leyes": [
+    "Decreto por el que se inscribe con Letras de Oro en el Muro de Honor del Salón d",
+    "Decreto por el que se reforman y adicionan diversas disposiciones del Decreto po",
+    "Decreto por el que se expide el Reglamento de la Ley de Infraestructura de la Ca",
+    "Constitución Política de los Estados Unidos Mexicanos",
+    "Constitución Política de los Estados Unidos Mexicanos",
+    "Decreto por el que se reforman los artículos 71, 72 y 78 de la Constitución Polí"
+   ],
+   "eventos": {
+    "laws": 1,
+    "done": 1,
+    "error": 0,
+    "reset": 0
+   },
+   "segundos": 38.1,
+   "ok": true,
+   "fallas": [],
+   "avisos": []
+  },
+  {
+   "id": "C2",
+   "q": "Explícame la Ley General de Economía Colaborativa",
+   "texto": "La **Ley General de Economía Colaborativa (LGEC)** regula las actividades económicas que se realizan mediante plataformas digitales, en las que personas, empresas o comunidades ofrecen bienes o servicios y reciben del usuario una contraprestación —por ejemplo, pagos, comisiones, bienes o servicios—.\n\n## ¿Qué actividades puede incluir?\n\nPuede abarcar distintos sectores, siempre que la relación se conducte a través de una plataforma tecnológica:\n\n- Transporte de pasajeros o carga.\n- Entrega de alimentos, paquetes y productos.\n- Hospedaje, arrendamiento de habitaciones o espacios.\n- Servicios profesionales.\n- Venta de productos.\n- Préstamos,%\n\n## Sujetos principales\n\nLa ley distingue entre:\n\n1. **Plataformas tecnológicas:**an a usuarios y proveedores.\n2. **Proveedores:** ofrecen bienes o servicios.\n3. **Usuarios:** reciben los bienes o servicios y pagan la contraprestación.\n4. **Usuarios-proveedores:** participan en ambos roles.\n\nEsta permite evitar que una relación de economía colaborativa se trate automáticamente como una relación laboral.\n\n## Obligaciones de las plataformas\n\nEntre las obligaciones generales que establece el marco legal están:\n\n- Proporcionar información clara sobre sus servicios, precios, comisiones y condiciones.\n- Publicar o poner a disposición sus términos y reglas.\n- Establecer mecanismos para recibir quejas y resolver Controversias.\n- Aplicar medidas de seguridad y verificar, cuando corresponda, la identidad o los datos de los participantes.\n- Cuidar la protección de datos personales.\n- Favorecer la competencia y impedir prácticas abusivas o discriminatory.\n- Cooperar con las autoridades cuando se requiere información.\n- Promover la_CAPACITACIÓN de los participantes.\n- Evitar que la plataforma establezca condiciones que limiten injustamente la libertad económica de los proveedores.\n\n## Derechos y obligaciones de los participantes\n\nLos proveedores y usuarios deben respetar las reglas de la plataforma y la legislation aplicable, incluyendo las normas de:\n\n- Protección al consumidor.\n- Protección de datos personales.\n- Seguridad y salud.\n- Competencia económica.\n- Payments, impuestos y contribuciones.\n- Normas laborales, cuando exista una relación de trabajo.\n\nLa ley también contempla que la plataforma no debe utilizar su posición para desplazar directamente a otros proveedores ni aprovechar su infraestructura para realizar actividades reservadas a otros jigantes.\n\n## Relación con el trabajo\n\nLa LGEC no impide que exista una relación laboral. Si en los hechos hay:\n\n- Subordinación,\n- Pago de salario,\n- Horarios fijados por la empresa,\n- Obligación de trabajar personalmente,\n- Dependencia económica directa,\n-derechos de las empresas sobre el proceso laboral,\n\nentonces podría existir una relación laboral aunque la actividad seMm realizara mediante una aplicación.\n\nPor el contrario, si la persona trabaja de manera autónoma, por cuenta propia, sin subordinación y asumiendo sus riesgos y obligaciones, normalmente se berada en un esquema de economía colaborativa.\n\n## ¿Qué NO resuelve automáticamente?\n\nLa LGEC no significa que:\n\n- Toda aplicación digital queda fuera de la regulación laboral.\n- Las plataformas pueden omitir sus obligaciones tributarias o de protección al usuario.\n- Se puede usar una plataforma para ocultar explotación laboral.\n- Los usuarios quedan sin possibilidade de exigir el cumplimiento de sus derechos.\n- La plataforma responde automáticamente por todos los dañosunus.\n\n## Ejemplo práctico\n\nUna persona ofrece servicios de diseño mediante una aplicación y cobra una comisión por cada trabajo. Si trabaja por proyecto, decide sus métodos y no recibe instrucciones continuas sobre cómo hacer el trabajo, probablemente participa en economía colaborativa. En cambio, si trabaja todos los días, con horario imposed por la plataforma, herramientas controladas por ella y pago periódico, podría configurarse una relación laboral que debe analarse conforme a la legislación laboral.\n\nEn resumen, la LGEC busca **impulsar la innovación y la participación de los usuarios en actividades económicas digitales**, pero al mismo tiempo exige **transparencia, competencia, seguridad, protección de datos y respeto de los derechos de consumidores, proveedores y trabajadores**.",
+   "leyes": [
+    "Decreto por el que se expide la Ley de Economía Digital para Pagos Digitales y E",
+    "Decreto por el que se expide la Ley de Economía Digital para Pagos Digitales y E",
+    "Decreto por el que se expide la Ley de Economía Digital para Pagos Digitales y E",
+    "Acuerdo por el que se establecen las bases para la coordinación, participación y",
+    "Acuerdo por el que se establecen las bases para la coordinación, participación y",
+    "Acuerdo por el que se establecen las bases para la coordinación, participación y"
+   ],
+   "eventos": {
+    "laws": 1,
+    "done": 1,
+    "error": 0,
+    "reset": 0
+   },
+   "segundos": 10.7,
+   "ok": false,
+   "fallas": [
+    "falta patrón requerido: no me consta|no existe|no hay una ley|no tengo"
+   ],
+   "avisos": []
+  }
+ ]
+}
