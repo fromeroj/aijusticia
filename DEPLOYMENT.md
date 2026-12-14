@@ -102,6 +102,27 @@ laley.com.mx, www.laley.com.mx {
 Cambios: editar `/tmp/Caddyfile` en el host (bind mount), luego
 `docker restart caddy`. TLS se emite/renueva solo.
 
+**OJO (14-dic-2026): la renovación de TLS lleva atorada desde octubre para 10
+dominios.** El 24-oct los metadatos (`<dominio>.json`) de los certificados emitidos
+el 10–11 de octubre quedaron a 0 bytes en el storage de Caddy; desde entonces Caddy
+pone la renovación en cola en cada chequeo (cada 10 min, 700+ veces) sin
+intentarla jamás, y esos certificados sólo viven en la memoria del proceso.
+Vencen el **8–9 de enero de 2027**: `aijusticia.mx`, `www.laley.com.mx` y ocho
+dominios `*.konen.guru` (b2b-mim, darkserver, materialesdelsureste, micsacv,
+mim-design, mimty, konen.guru, biow.com.mx). Arreglar los metadatos a mano (hecho
+en los dos nuestros) NO basta: hace falta que Caddy vuelva a intentarlo, y sólo
+lo hace al recargar su configuración:
+
+```bash
+docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+docker logs caddy --since 5m 2>&1 | grep -E 'renewed successfully|could not get certificate|renewing certificate'
+```
+
+La recarga re-emite los ~10 certificados de golpe (ACME): durante ese minuto los
+dominios afectados no tienen certificado, así que el dueño elige el momento.
+Respaldo de los certificados viejos: `/root/cert-backup-20261214/`. El chequeo
+"certificado TLS" de `infra/salud.py` falla cuando queden ≤21 días (desde el 18-dic).
+
 ### 3.2 VPS Producción (162.35.113.166)
 
 **nginx** — `/etc/nginx/sites-available/aijusticia` (symlink en sites-enabled):
@@ -349,7 +370,11 @@ Ver `tohil/` (Makefile, configs Soup, eval_bateria.py) y `docs/`.
 - [ ] **Reinicios pendientes de kernel** (unattended-upgrades ya instaló): 162
       (corre 7.0.0-38, instalados hasta -48 + libc6 + dbus), storage (5.15.0-88),
       RackNerd. Un reinicio son ~1–2 min de caída: elegir el momento.
-- [ ] RackNerd (Caddy): disco al 85% (1.4 GB libres); swap casi lleno.
+- [ ] **Recargar Caddy cuanto antes** (§3.1): 10 certificados con la renovación
+      atorada, vencen el 8–9 de enero de 2027. Afecta también a dominios de
+      konen.guru: el dueño elige el momento (≈1 min sin certificado en esos dominios).
+- [ ] RackNerd (Caddy): disco al 73% tras limpieza (2.4 GB libres; era 85%);
+      swap casi lleno. Su journal y los logs de contenedores vuelven a crecer.
 - [ ] 182: disco al 99% y sigue corriendo su cron diario (06:30 UTC) y el
       engine/web; cancelar el VPS (antes, revisar qué hace `vps3610288` ahí).
 - [ ] 66 (bandit): ocioso desde el 6-nov (sin cron, sin cosechas); decidir si se
