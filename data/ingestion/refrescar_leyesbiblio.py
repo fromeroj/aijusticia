@@ -14,9 +14,11 @@ Este script:
   5. borra las copias viejas/vacías (y sus chunks),
   6. deja la marca ingestion_watermarks('LeyesBiblio') que lee infra/salud.py.
 
-Cubre las 25 leyes clave (LEYES_CLAVE). El resto de LeyesBiblio (~800) son copias
-de un repositorio de GitHub con fecha 18-sep-2026, sin código oficial: no se
-refrescan aquí.
+Cubre las leyes clave (LEYES_CLAVE del adapter, 24). El resto de LeyesBiblio
+(~800) son copias de un repositorio de GitHub con fecha 18-sep-2026, sin
+código oficial: no se refrescan aquí. Hasta el 16-dic-2026 siete claves eran
+inventadas y daban 404 (Código de Comercio, Ley de Amparo, Concursos
+Mercantiles, Migración, Agraria, LNSIJPA, CFPC): nunca se había cargado ninguna.
 
 Lo corre el mantenimiento nocturno los lunes (infra/cron/mantenimiento_nocturno.sh).
 Sale con 1 sólo si no pudo refrescar NINGUNA (sitio caído).
@@ -29,7 +31,7 @@ sys.path.insert(0, "/opt/aijusticia/engine")
 
 from datetime import date
 
-from ai_justicia.corpus.adapters.leyes_biblio import LEYES_CLAVE, LeyesBiblioAdapter
+from ai_justicia.corpus.adapters.leyes_biblio import LEYES_CLAVE, LeyesBiblioAdapter, archivo_de
 from ai_justicia.config import settings
 from ai_justicia.corpus.models import Documento, Fuente
 from ai_justicia.corpus.store import batch_upsert_documentos
@@ -40,14 +42,15 @@ MIN_CHARS = 2_000
 
 def descargar_y_extraer(adapter: LeyesBiblioAdapter, code: str) -> str:
     """Baja el .doc vigente y extrae con antiword (el adapter usa textutil,
-    que solo existe en macOS, y revienta antes de llegar a antiword)."""
+    que solo existe en macOS, y revienta antes de llegar a antiword).
+    El nombre del archivo distingue mayúsculas: LAmp, CCom, LAgra, LMigra."""
     from ai_justicia.corpus.clean import limpiar_texto
 
-    url = f"https://www.diputados.gob.mx/LeyesBiblio/doc/{code.upper()}.doc"
+    url = f"https://www.diputados.gob.mx/LeyesBiblio/doc/{archivo_de(code)}.doc"
     resp = adapter.client.get(url)
     if resp.status_code != 200:
         # fallback: muchas leyes solo están como PDF
-        url_pdf = f"https://www.diputados.gob.mx/LeyesBiblio/pdf/{code.upper()}.pdf"
+        url_pdf = f"https://www.diputados.gob.mx/LeyesBiblio/pdf/{archivo_de(code)}.pdf"
         resp = adapter.client.get(url_pdf)
         if resp.status_code != 200:
             return ""
@@ -132,7 +135,7 @@ def main() -> int:
                 registro_sjf=f"LB:{code}",
                 fecha_reforma=fecha_reforma,
                 fecha_publicacion=date.today(),
-                url_origen=f"https://www.diputados.gob.mx/LeyesBiblio/doc/{code.upper()}.doc",
+                url_origen=f"https://www.diputados.gob.mx/LeyesBiblio/ref/{code.lower()}.htm",
                 tipo="ley",
             )
             batch_upsert_documentos([doc])
@@ -159,10 +162,13 @@ def main() -> int:
             ok += 1
             print(f"[{i:02d}] {code}: {len(texto):,} chars, reforma={fecha_reforma}, "
                   f"dup borradas={borradas} ({time.time()-t0:.0f}s)", flush=True)
-        # resumen + marca de "refrescado" (la lee infra/salud.py)
+        # resumen + marca de "refrescado" (la lee infra/salud.py). El total se
+        # lee ANTES de la marca: después, el último comando del cursor es un
+        # INSERT y fetchone() revienta (pasó el 16-dic-2026, ya con la marca puesta).
         cur.execute("""
             SELECT count(*) FROM documentos WHERE fuente='LeyesBiblio'
         """)
+        total = cur.fetchone()[0]
         bien = ok + sin_cambios
         if bien:
             cur.execute("""
@@ -171,9 +177,9 @@ def main() -> int:
             """, (date.today(),))
             conn.commit()
         print(f"LISTO: ok={ok} sin_cambios={sin_cambios} vacíos={vacios} errores={errores} "
-              f"total LeyesBiblio={cur.fetchone()[0]}", flush=True)
-    # sólo es FALLO si no se pudo refrescar NINGUNA (sitio caído): los 7 códigos
-    # que dan 404 fallarían cada semana y no son noticia
+              f"total LeyesBiblio={total}", flush=True)
+    # sólo es FALLO si no se pudo refrescar NINGUNA (sitio caído): una ley
+    # suelta que falle no es noticia semanal
     return 0 if bien else 1
 
 

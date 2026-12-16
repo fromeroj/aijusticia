@@ -127,15 +127,31 @@ def chunk_documento(doc: Documento) -> list[str]:
 
 
 def _split_with_overlap(text: str, size: int, overlap: int) -> list[str]:
-    """Parte texto en ventanas de `size` chars con `overlap` de solapamiento."""
+    """Parte texto en ventanas de `size` chars con `overlap` de solapamiento.
+
+    Ninguna ventana corta una palabra por la mitad: el final cae en el último
+    salto de línea o espacio de la segunda mitad, y la ventana siguiente, que
+    retrocede `overlap` para solapar, avanza hasta el inicio de una palabra.
+    (Hasta el 16-dic-2026 cortaba en un carácter fijo: "…Secreta-|ría de…".)
+    """
     chunks = []
     start = 0
     while start < len(text):
         end = start + size
+        if end < len(text):
+            corte = max(text.rfind("\n", start + size // 2, end),
+                        text.rfind(" ", start + size // 2, end))
+            if corte > start:
+                end = corte + 1
         chunks.append(text[start:end])
         if end >= len(text):
             break
-        start = end - overlap
+        start = max(end - overlap, start + 1)
+        if not text[start - 1].isspace():
+            corte = min((p for p in (text.find(" ", start, end), text.find("\n", start, end)) if p >= 0),
+                        default=-1)
+            if corte >= 0:  # sin ningún blanco se queda con el solape a media palabra
+                start = corte + 1
     return chunks
 
 

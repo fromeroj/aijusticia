@@ -7,7 +7,7 @@ actualización incremental: detecta nuevas reformas y las descarga.
 URLs:
   /LeyesBiblio/index.htm → índice de leyes con códigos
   /LeyesBiblio/ref/{code}.htm → trail de fechas de reforma
-  /LeyesBiblio/doc/{CODE}.doc → texto vigente consolidado (Word)
+  /LeyesBiblio/doc/{archivo}.doc → texto vigente consolidado (Word)
 """
 
 from __future__ import annotations
@@ -29,34 +29,46 @@ INDEX_URL = f"{BASE}/LeyesBiblio/index.htm"
 REF_URL = f"{BASE}/LeyesBiblio/ref/{{code}}.htm"
 DOC_URL = f"{BASE}/LeyesBiblio/doc/{{CODE}}.doc"
 
-# ~80 leyes federales clave con sus códigos
+# Leyes federales clave. La clave es el nombre del archivo en el sitio en
+# minúsculas (ref/{clave}.htm): hasta el 16-dic-2026 siete claves fueron
+# inventadas (cca, cft, cpcf, la, lcp, lm, lnsijp) y daban 404 TODAS las
+# semanas: el Código de Comercio y la Ley de Amparo nunca se actualizaron.
 LEYES_CLAVE = {
     "cpeum": "Constitución Política de los Estados Unidos Mexicanos",
     "ccf": "Código Civil Federal",
     "cpf": "Código Penal Federal",
-    "cft": "Código Federal del Trabajo",
-    "cpcf": "Código Federal de Procedimientos Civiles",
     "cnpp": "Código Nacional de Procedimientos Penales",
     "cnpcf": "Código Nacional de Procedimientos Civiles y Familiares",
     "cff": "Código Fiscal de la Federación",
-    "cca": "Código de Comercio",
+    # sigue vigente hasta el 01/04/2027, cuando entra en vigor el CNPCF
+    "cfpc": "Código Federal de Procedimientos Civiles",
+    "ccom": "Código de Comercio",
+    "lcm": "Ley de Concursos Mercantiles",
     "lft": "Ley Federal del Trabajo",
     "lritf": "Ley para Regular las Instituciones de Tecnología Financiera",
     "lfpdppp": "Ley Federal de Protección de Datos Personales en Posesión de los Particulares",
-    "lamp": "Ley de Amparo",
+    "lamp": "Ley de Amparo, Reglamentaria de los Artículos 103 y 107 de la "
+            "Constitución Política de los Estados Unidos Mexicanos",
     "lfpc": "Ley Federal de Protección al Consumidor",
-    "lcp": "Ley de Concursos Mercantiles",
     "lgsm": "Ley General de Sociedades Mercantiles",
     "lie": "Ley de Instituciones de Elecciones",
-    "lnsijp": "Ley Nacional del Sistema Integral de Justicia Penal para Adolescentes",
+    "lnsijpa": "Ley Nacional del Sistema Integral de Justicia Penal para Adolescentes",
     "lgpdppso": "Ley General de Protección de Datos Personales en Posesión de los Sujetos Obligados",
-    "lm": "Ley de Migración",
+    "lmigra": "Ley de Migración",
     "lan": "Ley de Aguas Nacionales",
-    "la": "Ley Agraria",
+    "lagra": "Ley Agraria",
     "lgs": "Ley General de Salud",
     "loapf": "Ley Orgánica de la Administración Pública Federal",
     "lopjf": "Ley Orgánica del Poder Judicial de la Federación",
 }
+
+# El servidor distingue mayúsculas y cuatro archivos van a media letra.
+ARCHIVO = {"lamp": "LAmp", "ccom": "CCom", "lagra": "LAgra", "lmigra": "LMigra"}
+
+
+def archivo_de(clave: str) -> str:
+    """Nombre exacto del archivo consolidado de la ley (doc/ y pdf/)."""
+    return ARCHIVO.get(clave, clave.upper())
 
 
 class LeyesBiblioAdapter:
@@ -92,7 +104,7 @@ class LeyesBiblioAdapter:
         LibreOffice headless.
         """
         code = metadata.id_externo
-        doc_url = DOC_URL.format(CODE=code.upper())
+        doc_url = DOC_URL.format(CODE=archivo_de(code))
 
         # Descargar el .doc
         resp = self.client.get(doc_url)
@@ -131,8 +143,11 @@ class LeyesBiblioAdapter:
     def obtener_fecha_reforma(self, code: str) -> date | None:
         """Obtiene la fecha de la última reforma de una ley desde la página ref."""
         html = self.client.get_text(REF_URL.format(code=code), fallback_encoding="iso-8859-1")
-        # Buscar "Última reforma publicada en el DOF el DD de mes de YYYY"
-        match = re.search(r"DOF\s+el\s+(\d{1,2})\s+de\s+(\w+)\s+de\s+(\d{4})", html, re.IGNORECASE)
+        # "Última reforma publicada en el Diario Oficial de la Federación el DD
+        # de mes de YYYY" (la página escribe el nombre completo, no "DOF")
+        match = re.search(
+            r"(?:DOF|Diario Oficial de la Federación)\s+el\s+(\d{1,2})\s+de\s+(\w+)\s+de\s+(\d{4})",
+            html, re.IGNORECASE)
         if match:
             meses = {
                 "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
