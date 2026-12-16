@@ -21,7 +21,9 @@ Qué aprendió este script (cada chequeo nació de una falla real que nadie vio)
                           y el lunes ya parecía "noche sin fallos".
   - corpus/status       → su caché quedó congelada desde el 23-nov por un error
                           del propio endpoint: la frescura del DOF se leía de un
-                          dato viejo y el chequeo daba "ok" sin mirar nada.
+                          dato viejo y el chequeo daba "ok" sin mirar nada. Hoy la
+                          frescura se lee directo de la base y la página es un
+                          chequeo aparte (horas sin recalcular = fallo).
   - certificado TLS     → Caddy renueva solo… salvo cuando no puede: el 14-dic-2026
                           llevaba 707 renovaciones en cola sin intentarse (metadatos
                           truncados en su storage) y el cert vencía en 25 días.
@@ -47,9 +49,11 @@ SSH_PROD = "root@162.35.113.166"
 SSH_AUX = "root@66.154.100.25"
 SSH_STORAGE = "root@148.135.106.227"
 SSH_TIMEOUT = 25
-# /corpus/status recicla su caché cada 15 min. Más viejo que esto es que se
-# congeló (le pasó 21 días por un error del endpoint): sus números no sirven.
-CORPUS_CONGELADO_S = 45 * 60
+# /corpus/status recicla su caché a los 15 min, pero sólo cuando le llega una
+# petición: con dos workers y tráfico bajo, el que contesta puede llevar una
+# hora sin refrescar. Horas sin recalcular sí es que se congeló (le pasó 21 días
+# por un error del endpoint).
+CORPUS_CONGELADO_S = 3 * 3600
 # Caddy renueva el certificado unas 3 semanas antes de vencer (ARI). Si a esta
 # cantidad de días sigue siendo el mismo, la renovación está atorada.
 CERT_ALERTA_DIAS = 21
@@ -135,38 +139,70 @@ def corpus_status() -> dict:
     return _CORPUS["datos"]
 
 
-def _corpus_congelado() -> bool:
-    """True si /corpus/status no está recalculando: sus números son un retrato viejo."""
+def _corpus_generado() -> float | None:
+    """Cuándo se calcularon los números que entrega /corpus/status (epoch)."""
     try:
-        generado = datetime.fromisoformat(corpus_status()["generado"])
+        return datetime.fromisoformat(corpus_status()["generado"]).timestamp()
     except (KeyError, TypeError, ValueError):
-        return True
-    return time.time() - generado.timestamp() > CORPUS_CONGELADO_S
+        return None
+
+
+def c_corpus_pagina():
+    """/corpus/status recalcula cuando le llega UNA petición pasada su ventana de 15 min.
+
+    Con dos workers y tráfico bajo, el que contesta puede llevar una hora sin
+    refrescar: eso es una página un poco vieja, no una congelada. Congelada es
+    HORAS sin recalcular (le pasó del 23-nov al 14-dic-2026). Al llegar a los 45
+    minutos (14/15-dic) este chequeo fallaba y volvía a fallar en cada cambio, y
+    mandó ~20 correos por una página que funcionaba.
+    """
+    g = _corpus_generado()
+    if g is None:
+        return "fail", "corpus/status no dice cuándo se calculó (generado ausente o ilegible)"
+    edad = time.time() - g
+    if edad > CORPUS_CONGELADO_S:
+        return "fail", ("corpus/status congelado: no recalcula desde "
+                        f"{datetime.fromtimestamp(g, timezone.utc):%d-%b-%Y %H:%M}Z")
+    return "ok", f"recalculado hace {edad/60:.0f} min"
 
 
 def c_corpus():
     t = corpus_status()["totales"]
     docs, chunks = t["documentos"], t["chunks"]
-    nota = " · CONGELADO" if _corpus_congelado() else ""
     if docs < 400_000:
-        return "warn", f"{docs:,} docs (¿bajó?){nota}"
-    return "ok", f"{docs:,} docs · {chunks/1e6:.1f}M chunks{nota}"
+        return "warn", f"{docs:,} docs (¿bajó?)"
+    return "ok", f"{docs:,} docs · {chunks/1e6:.1f}M chunks"
 
 
-def c_frescura_dof():
-    if _corpus_congelado():
-        # sin números de hoy no hay frescura que valga: dar "ok" sería inventar
-        return "fail", "corpus/status congelado (no recalcula): la frescura del DOF no se puede leer"
-    f = next((x for x in corpus_status().get("fuentes", []) if x["fuente"] == "DOF"), None)
-    if not f:
-        return "fail", "fuente DOF ausente"
-    dias = f["dias_sin_nuevos"]
+def c_frescura_dof(sin_ssh: bool = False):
+    """Días desde el último documento DOF ingestado. Directo de la base cuando hay SSH:
+    la página /corpus/status puede traer números viejos y la frescura no puede
+    depender de eso."""
+    if sin_ssh:
+        g = _corpus_generado()
+        if g is None or time.time() - g > CORPUS_CONGELADO_S:
+            return "warn", "sin SSH y /corpus/status congelado: frescura del DOF no legible"
+        f = next((x for x in corpus_status().get("fuentes", []) if x["fuente"] == "DOF"), None)
+        if not f:
+            return "fail", "fuente DOF ausente"
+        dias, ultimo = f["dias_sin_nuevos"], f["ultimo_doc"]
+    else:
+        out = ssh(SSH_PROD,
+                  "sudo -u postgres psql -d aijusticia -At -F '|' -c \"select "
+                  "extract(epoch from now()-max(created_at))/86400, "
+                  "coalesce(max(fecha_publicacion)::text,'-') from documentos "
+                  "where fuente='DOF'\"").strip()
+        try:
+            d, ultimo = out.split("|")
+            dias = int(float(d))
+        except ValueError:
+            return "fail", f"no se pudo leer la frescura del DOF en la base ({out[:60]})"
     if dias <= 2:
-        return "ok", f"último DOF hace {dias}d ({f['ultimo_doc']})"
+        return "ok", f"último DOF hace {dias}d ({ultimo})"
     if dias <= 6:
         # puentes oficiales largos: el DOF deja de publicar hasta 6 días
-        return "warn", f"sin DOF hace {dias}d (¿puente oficial?) — {f['ultimo_doc']}"
-    return "fail", f"DOF con {dias}d sin nuevos (¿cron roto?) — {f['ultimo_doc']}"
+        return "warn", f"sin DOF hace {dias}d (¿puente oficial?) — {ultimo}"
+    return "fail", f"DOF con {dias}d sin nuevos (¿cron roto?) — {ultimo}"
 
 
 def c_chat_stream():
@@ -408,7 +444,8 @@ def correr(sin_ssh: bool = False, full: bool = False) -> list[dict]:
     check("certificado TLS", c_certificado)
     check("engine /health + LLM", c_engine_health)
     check("corpus (docs/chunks)", c_corpus)
-    check("frescura DOF (cron diario)", c_frescura_dof)
+    check("página corpus recalcula", c_corpus_pagina)
+    check("frescura DOF (cron diario)", lambda: c_frescura_dof(sin_ssh))
     check("office Nextcloud :8080", c_office, critico=False)
     if not sin_ssh:
         check("servicios 162 (engine/web/pg)", c_servicios_162)
