@@ -102,26 +102,35 @@ laley.com.mx, www.laley.com.mx {
 Cambios: editar `/tmp/Caddyfile` en el host (bind mount), luego
 `docker restart caddy`. TLS se emite/renueva solo.
 
-**OJO (14-dic-2026): la renovación de TLS lleva atorada desde octubre para 10
-dominios.** El 24-oct los metadatos (`<dominio>.json`) de los certificados emitidos
-el 10–11 de octubre quedaron a 0 bytes en el storage de Caddy; desde entonces Caddy
-pone la renovación en cola en cada chequeo (cada 10 min, 700+ veces) sin
-intentarla jamás, y esos certificados sólo viven en la memoria del proceso.
-Vencen el **8–9 de enero de 2027**: `aijusticia.mx`, `www.laley.com.mx` y ocho
-dominios `*.konen.guru` (b2b-mim, darkserver, materialesdelsureste, micsacv,
-mim-design, mimty, konen.guru, biow.com.mx). Arreglar los metadatos a mano (hecho
-en los dos nuestros) NO basta: hace falta que Caddy vuelva a intentarlo, y sólo
-lo hace al recargar su configuración:
+**Renovación de TLS atorada para 12 certificados (detectada 14-dic-2026).** El
+24-oct los metadatos (`<dominio>.json`) de varios certificados quedaron a 0 bytes
+en el storage de Caddy; desde entonces Caddy ponía la renovación en cola en cada
+chequeo (cada 10 min, 700+ veces) sin intentarla, y esos certificados sólo vivían
+en la memoria del proceso. Afectaba a `aijusticia.mx`, `www.laley.com.mx` y diez
+de konen.guru (Netmaker dashboard/API, b2b-mim, materialesdelsureste, micsacv,
+mim-design, mimty, darkserver, konen.guru, biow.com.mx, api.erp, mailpit).
+
+**No hace falta recargar ni reiniciar Caddy** (el 14-dic este documento decía
+lo contrario: era una conclusión sacada a los 13 min de esperar). Con el
+`.json` reconstruido a mano, Caddy renueva solo en alguno de sus chequeos
+siguientes (≈100 min), sin caída: así se renovaron `aijusticia.mx` y
+`www.laley.com.mx` el 14-dic a las 22:52Z (vencen 14-mar-2027); los otros diez
+se reconstruyeron el 16-dic a las 19:15Z.
+
+Receta, sin caída y por certificado: verificar que `.crt` y `.key` correspondan
+(mismo hash de llave pública), respaldarlos en `/root/cert-backup-<fecha>/` y
+escribir con modo 600
+`{"sans":["<dominio>"],"issuer_data":{"url":"https://acme-v02.api.letsencrypt.org/acme/cert/<serie>","ca":"https://acme-v02.api.letsencrypt.org/directory"}}`
+(serie = `openssl x509 -noout -serial`; `sans` = los del propio certificado).
+Quitar sólo el `.json` vacío NO basta: sigue sin intentarlo. Verificación:
 
 ```bash
-docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
-docker logs caddy --since 5m 2>&1 | grep -E 'renewed successfully|could not get certificate|renewing certificate'
+docker logs caddy --since 3h 2>&1 | grep -E 'renewing certificate|renewed successfully|could not get certificate'
+for d in aijusticia.mx konen.guru; do echo | openssl s_client -servername $d -connect 127.0.0.1:443 2>/dev/null | openssl x509 -noout -enddate; done
 ```
 
-La recarga re-emite los ~10 certificados de golpe (ACME): durante ese minuto los
-dominios afectados no tienen certificado, así que el dueño elige el momento.
-Respaldo de los certificados viejos: `/root/cert-backup-20261214/`. El chequeo
-"certificado TLS" de `infra/salud.py` falla cuando queden ≤21 días (desde el 18-dic).
+Respaldos: `/root/cert-backup-20261214/` y `/root/cert-backup-20261216/`. El
+chequeo "certificado TLS" de `infra/salud.py` falla cuando queden ≤21 días.
 
 ### 3.2 VPS Producción (162.35.113.166)
 
@@ -370,9 +379,14 @@ Ver `tohil/` (Makefile, configs Soup, eval_bateria.py) y `docs/`.
 - [ ] **Reinicios pendientes de kernel** (unattended-upgrades ya instaló): 162
       (corre 7.0.0-38, instalados hasta -48 + libc6 + dbus), storage (5.15.0-88),
       RackNerd. Un reinicio son ~1–2 min de caída: elegir el momento.
-- [ ] **Recargar Caddy cuanto antes** (§3.1): 10 certificados con la renovación
-      atorada, vencen el 8–9 de enero de 2027. Afecta también a dominios de
-      konen.guru: el dueño elige el momento (≈1 min sin certificado en esos dominios).
+- [x] ~~Recargar Caddy~~ — no hacía falta: metadatos reconstruidos (§3.1) y
+      Caddy renueva solo. Confirmar los diez de konen.guru con la verificación de §3.1.
+- [ ] **Restaurar celdas de tablas borradas por la limpieza** (16-dic): la regla
+      "línea de sólo números = folio" borró datos en gacetas y ordenamientos
+      (ver `data/quality/limpieza_profunda.py`). El barrido del 15→16-dic pasó
+      por los documentos con id ≤ 3,175,029; su texto original está en el dump
+      `aijusticia_20261215_0400.sql.gz`, preservado fuera de la retención como
+      `/srv/archive/aijusticia_20261215_0400_PRE_BARRIDO.sql.gz` en el storage.
 - [ ] RackNerd (Caddy): disco al 73% tras limpieza (2.4 GB libres; era 85%);
       swap casi lleno. Su journal y los logs de contenedores vuelven a crecer.
 - [ ] 182: disco al 99% y sigue corriendo su cron diario (06:30 UTC) y el
