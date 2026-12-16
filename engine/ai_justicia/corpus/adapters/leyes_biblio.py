@@ -12,6 +12,7 @@ URLs:
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 from datetime import date
@@ -160,8 +161,11 @@ class LeyesBiblioAdapter:
 
     def obtener_fecha_reforma(self, code: str) -> date | None:
         """Fecha de la última reforma: la de la frase con la que abre la página ref."""
-        html = self.client.get_text(REF_URL.format(code=code), fallback_encoding="iso-8859-1")
-        m = RE_ULTIMA_REFORMA.search(html)
+        pagina = self.client.get_text(REF_URL.format(code=code), fallback_encoding="iso-8859-1")
+        # get_text deja las etiquetas y las entidades: sin quitarlas la frase
+        # queda partida y no hay fecha (pasó el 16-dic-2026 en 10 de 24 leyes)
+        texto = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", pagina)))
+        m = RE_ULTIMA_REFORMA.search(texto)
         if not m:
             return None
         dia, mes, anio, d2, m2, a2 = m.groups()

@@ -4,7 +4,8 @@
 Por qué existe: hasta el 16-dic-2026 el troceador sólo partía por "Artículo N"
 escrito exactamente así. 6,553 leyes estatales lo escriben en MAYÚSCULAS y
 ~4,000 sin acento: quedaban en rebanadas fijas y el localizador "artículo N"
-no las encontraba. Corregir el troceador no re-trocea lo que ya está dentro.
+no las encontraba. Además las rebanadas cortaban a media palabra. Corregir el
+troceador no re-trocea lo que ya está dentro.
 
 Cómo (un documento a la vez, memoria acotada, reanudable):
   - toma documentos.texto (la verdad), lo trocea con chunk_documento y lo
@@ -15,9 +16,15 @@ Nunca toca documentos sin texto (su texto vive sólo en los chunks: no hay de
 dónde re-trocear). Va guardando el último id en
 /opt/aijusticia/.estado_limpieza/retrancheo_<fuente>.txt y lo borra al terminar.
 
-Es lento por el índice de texto completo (~45–100 chunks/s): va por noches,
-desde el mantenimiento nocturno (marca leyes_reparar_pendiente), que le pone
-plazo; si se queda sin plazo, sigue la noche siguiente desde donde iba.
+Es lento por el índice de texto completo: ~410 filas por segundo (medido el
+16-dic-2026: 3,307 borradas + 3,287 insertadas en 16 s), unos 3.8 millones de
+chunks en las fuentes con texto → dos noches. Va desde el mantenimiento
+nocturno (marca leyes_reparar_pendiente), que le pone plazo; si se queda sin
+plazo, sigue la noche siguiente desde donde iba.
+
+OJO: regenera los chunks desde documentos.texto. Si ese texto perdió líneas
+por la limpieza vieja, hay que coserlas antes (restaurar_numeros --fase coser)
+o el re-troceo las da por perdidas.
 
 Uso (en 162, con el tope de memoria del mantenimiento):
   retranchar_leyes.py --fuentes OrdenJuridico GacetaEstatal LeyesBiblio LexMX   # reanudable

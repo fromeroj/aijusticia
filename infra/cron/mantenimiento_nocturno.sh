@@ -80,15 +80,22 @@ if [ "$(date +%u)" = "1" ]; then
 fi
 
 # 6) Leyes: deshacer lo que la limpieza vieja borró (líneas de sólo números) y
-#    volver a trocear con el troceador corregido. Tres pasos reanudables y en
-#    orden: el texto de los documentos (rápido), el re-troceo (lento; lee el
-#    texto ya restaurado) y al final los chunks de los documentos que no
-#    hicieron falta re-trocear. La marca se borra cuando terminaron los tres.
-#    Requiere /opt/aijusticia/restauracion/candidatos.jsonl.gz (restaurar_numeros
-#    --fase extraer --solo-leyes, ya corrido el 16-dic-2026).
+#    volver a trocear con el troceador corregido. Cuatro pasos reanudables y en
+#    orden. El texto de la mayoría de los documentos que SÍ tienen texto perdió
+#    esas líneas antes del 15-dic (limpieza incremental): sólo quedan en los
+#    chunks del dump. Como el re-troceo regenera los chunks desde
+#    documentos.texto, primero se cosen ahí (coser); después los pocos
+#    documentos cuyo texto sí las tenía (aplicar documentos); después el
+#    re-troceo (lento); y al final los chunks de los documentos SIN texto, que
+#    no se re-trocean (aplicar chunks). La marca se borra cuando acabaron los
+#    cuatro. Requiere /opt/aijusticia/restauracion/candidatos.jsonl.gz
+#    (restaurar_numeros --fase extraer --solo-leyes, corrido el 16-dic-2026).
 if [ -e "$ESTADO/leyes_reparar_pendiente" ]; then
   rc=0
-  PAUSA_OK=1 run 90 "$LOG" $PY scripts/quality/restaurar_numeros.py --fase aplicar --aplicar --solo documentos || rc=$?
+  PAUSA_OK=1 run 120 "$LOG" $PY scripts/quality/restaurar_numeros.py --fase coser --aplicar || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    PAUSA_OK=1 run 90 "$LOG" $PY scripts/quality/restaurar_numeros.py --fase aplicar --aplicar --solo documentos || rc=$?
+  fi
   if [ "$rc" -eq 0 ]; then
     PAUSA_OK=1 run 300 "$LOG" $PY scripts/quality/retranchar_leyes.py || rc=$?
   fi
