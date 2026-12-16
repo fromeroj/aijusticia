@@ -88,11 +88,12 @@ def limpiar_a_fondo(texto: str) -> str:
     return limpiar(texto)
 
 
-def texto_guardado(cur, registro: str) -> str | None:
-    cur.execute("SELECT texto FROM documentos WHERE fuente='LeyesBiblio' AND registro_sjf=%s",
+def guardado_de(cur, registro: str) -> tuple:
+    """(texto, fecha_reforma) de la fila canónica; (None, None) si no existe."""
+    cur.execute("SELECT texto, fecha_reforma FROM documentos WHERE fuente='LeyesBiblio' AND registro_sjf=%s",
                 (registro,))
     fila = cur.fetchone()
-    return fila[0] if fila else None
+    return (fila[0], fila[1]) if fila else (None, None)
 
 
 def misma_letra(a: str, b: str) -> bool:
@@ -103,7 +104,7 @@ def misma_letra(a: str, b: str) -> bool:
 
 def main() -> int:
     adapter = LeyesBiblioAdapter()
-    ok = sin_cambios = vacios = errores = 0
+    ok = sin_cambios = vacios = errores = fechas = 0
     with psycopg.connect(settings.psycopg_dsn) as conn:
         cur = conn.cursor()
         for i, (code, nombre) in enumerate(LEYES_CLAVE.items(), 1):
@@ -119,15 +120,25 @@ def main() -> int:
                 vacios += 1
                 continue
             texto = limpiar_a_fondo(texto)
-            guardado = texto_guardado(cur, f"LB:{code}")
-            if guardado and misma_letra(guardado, texto):
-                sin_cambios += 1
-                print(f"[{i:02d}] {code}: sin cambios ({time.time()-t0:.0f}s)", flush=True)
-                continue
             try:
                 fecha_reforma = adapter.obtener_fecha_reforma(code)
             except Exception:
                 fecha_reforma = None
+            guardado, reforma_guardada = guardado_de(cur, f"LB:{code}")
+            if guardado and misma_letra(guardado, texto):
+                sin_cambios += 1
+                nota = ""
+                # el texto es el mismo pero la fecha de reforma que se lee hoy puede
+                # faltar o ser otra (hasta el 16-dic-2026 el parser ni la encontraba)
+                if fecha_reforma and fecha_reforma != reforma_guardada:
+                    cur.execute("UPDATE documentos SET fecha_reforma = %s "
+                                "WHERE fuente='LeyesBiblio' AND registro_sjf = %s",
+                                (fecha_reforma, f"LB:{code}"))
+                    conn.commit()
+                    fechas += 1
+                    nota = f" · reforma {reforma_guardada or '—'} → {fecha_reforma}"
+                print(f"[{i:02d}] {code}: sin cambios ({time.time()-t0:.0f}s){nota}", flush=True)
+                continue
             doc = Documento(
                 fuente=Fuente.LEYES_BIBLIO,
                 titulo=nombre,
@@ -176,8 +187,8 @@ def main() -> int:
                 ON CONFLICT (fuente) DO UPDATE SET ultima_fecha = EXCLUDED.ultima_fecha
             """, (date.today(),))
             conn.commit()
-        print(f"LISTO: ok={ok} sin_cambios={sin_cambios} vacíos={vacios} errores={errores} "
-              f"total LeyesBiblio={total}", flush=True)
+        print(f"LISTO: ok={ok} sin_cambios={sin_cambios} fechas_corregidas={fechas} "
+              f"vacíos={vacios} errores={errores} total LeyesBiblio={total}", flush=True)
     # sólo es FALLO si no se pudo refrescar NINGUNA (sitio caído): una ley
     # suelta que falle no es noticia semanal
     return 0 if bien else 1

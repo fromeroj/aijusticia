@@ -71,6 +71,24 @@ def archivo_de(clave: str) -> str:
     return ARCHIVO.get(clave, clave.upper())
 
 
+MESES = {
+    "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
+    "julio": 7, "agosto": 8, "septiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12,
+}
+
+# La frase con la que abre la página ref: "Última reforma publicada en el Diario
+# Oficial de la Federación el 14 de mayo de 2026". Variantes reales: sin el "en
+# el" y con fecha corta ("DOF 07-06-2021"); con "Ú ltima" separado; con el año
+# partido por una etiqueta ("202 2"); en plural ("Últimas reformas publicadas");
+# y la Constitución, que mete la materia de la reforma antes de la fecha. Hasta
+# el 16-dic-2026 se tomaba el primer "DOF el DD de mes de YYYY" de la página: la
+# Ley de Amparo salía con la reforma de 2014 en vez de la de octubre de 2025.
+RE_ULTIMA_REFORMA = re.compile(
+    r"ltimas?\s+[Rr]eformas?(?:,\s+en\s+materia\s+de\s+[^,]+)?,?\s*publicada[as]?\s+(?:en\s+el\s+)?"
+    r"(?:Diario Oficial de la Federaci[oó]n|DOF)\s+(?:el\s+)?"
+    r"(?:(\d{1,2})\s+de\s+([A-Za-zÁÉÍÓÚáéíóúñ]+)\s+de\s+(\d(?:\s?\d){3})|(\d{1,2})-(\d{1,2})-(\d{4}))")
+
+
 class LeyesBiblioAdapter:
     """Adapter para leyes federales consolidadas de diputados.gob.mx."""
 
@@ -141,21 +159,15 @@ class LeyesBiblioAdapter:
             os.unlink(tmp_path)
 
     def obtener_fecha_reforma(self, code: str) -> date | None:
-        """Obtiene la fecha de la última reforma de una ley desde la página ref."""
+        """Fecha de la última reforma: la de la frase con la que abre la página ref."""
         html = self.client.get_text(REF_URL.format(code=code), fallback_encoding="iso-8859-1")
-        # "Última reforma publicada en el Diario Oficial de la Federación el DD
-        # de mes de YYYY" (la página escribe el nombre completo, no "DOF")
-        match = re.search(
-            r"(?:DOF|Diario Oficial de la Federación)\s+el\s+(\d{1,2})\s+de\s+(\w+)\s+de\s+(\d{4})",
-            html, re.IGNORECASE)
-        if match:
-            meses = {
-                "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
-                "julio": 7, "agosto": 8, "septiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12,
-            }
-            dia = int(match.group(1))
-            mes = meses.get(match.group(2).lower())
-            anio = int(match.group(3))
-            if mes:
-                return date(anio, mes, dia)
-        return None
+        m = RE_ULTIMA_REFORMA.search(html)
+        if not m:
+            return None
+        dia, mes, anio, d2, m2, a2 = m.groups()
+        try:
+            if dia:
+                return date(int(anio.replace(" ", "")), MESES[mes.lower()], int(dia))
+            return date(int(a2), int(m2), int(d2))
+        except (KeyError, ValueError):
+            return None
