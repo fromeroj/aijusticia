@@ -4,19 +4,32 @@
 Qué arregla:
   - palabras partidas por guion de línea  ("palabra-\\nbra" → "palabra")
   - saltos de línea triples+, espacios múltiples, tabs
-  - números de página / "Página N de M" / encabezados de pie sueltos
+  - líneas "Página N de M" (explícitas)
   - caracteres de control y nulos (artefactos de antiword/strings/unrtf)
   - mojibake latino (Ã© → é, etc.)
   - encabezados de artículo en minúsculas → "Artículo N"
   - títulos con espaciado roto
 
+Lo que NO hace (desde el 16-dic-2026): borrar líneas que sólo contienen un
+número. La regla existía para quitar números de página y se aplicó así desde
+antes del 23-nov hasta la noche del 15→16-dic (incluido el barrido completo de
+esas dos noches, unos 11M de chunks): en gacetas y ordenamientos también borra
+CELDAS DE TABLAS (años modelo de un trámite vehicular, claves de partidas,
+columnas numéricas). Una línea "a secas" no dice si es folio o dato; quedarse
+los folios es ruido inofensivo, borrar un dato no se recupera del texto limpio.
+
 Modos:
   (por defecto)  INCREMENTAL: sólo documentos actualizados en las últimas
-                 --ventana-dias (2 por defecto). Es el que corre cada noche:
-                 tras un barrido completo, lo único que puede estar sucio es
-                 lo recién ingestado o re-ingerido.
+                 --ventana-dias (7 por defecto). Es el que corre cada noche.
+                 La ventana de una semana cubre noches fallidas o cortadas sin
+                 necesitar un barrido completo.
   --completo     BARRIDO de toda la tabla. Reanudable: guarda el avance en
-                 /opt/aijusticia/.estado_limpieza y lo borra al terminar. Semanal.
+                 /opt/aijusticia/.estado_limpieza y lo borra al terminar. Ya NO
+                 corre solo cada domingo: sólo con la marca
+                 limpieza_full_pendiente (ver infra/cron/mantenimiento_nocturno.sh).
+                 Reescribe ~90% de los chunks a ~45 por segundo (≈50 h para los
+                 8M que faltaban el 16-dic-2026): es una operación cara que se
+                 decide a mano, no cada semana.
   --desde-id / --hasta-id / --sin-ventana / --solo     acotar (pruebas puntuales)
 
 Dos reglas que este script respeta y que su versión anterior violaba:
@@ -34,8 +47,8 @@ Embeddings NO se regeneran (cambio cosmético).
 
 Uso (en 162, siempre desde el mantenimiento nocturno, que le pone tope de memoria
 y de tiempo):
-  limpieza_profunda.py                     # incremental 48h  (cada noche)
-  limpieza_profunda.py --completo          # barrido completo reanudable (semanal)
+  limpieza_profunda.py                     # incremental 7 días (cada noche)
+  limpieza_profunda.py --completo          # barrido completo reanudable (a mano)
 """
 from __future__ import annotations
 
@@ -66,7 +79,6 @@ SUCIO_SQL = """(
     OR {t} ~ '   '
     OR {t} ~ '^[ \\t\\n]+'
     OR {t} ~ '(?im)^\\s*p[áa]g(?:ina|\\.)?\\s+\\d+(?:\\s+(?:de|of)\\s+\\d+)?\\s*$'
-    OR {t} ~ '\\n\\d{{1,4}}\\n'
     OR strpos({t}, 'Ã©') > 0 OR strpos({t}, 'Ã­') > 0 OR strpos({t}, 'Ã³') > 0
     OR strpos({t}, 'Ãº') > 0 OR strpos({t}, 'Ã±') > 0 OR strpos({t}, 'Ã¡') > 0
 )"""
@@ -75,7 +87,6 @@ TITULO_SUCIO = r"\s\s|^\s|[\t]"
 # --- normalización en Python ---
 RE_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 RE_PAGINA = re.compile(r"(?im)^\s*(?:p[áa]g(?:ina|\.)?\s+\d+(?:\s+(?:de|of)\s+\d+)?)\s*$")
-RE_PAGINA_NUM = re.compile(r"(?m)^\s*\d{1,4}\s*$")
 RE_GUION = re.compile(r"(\w)-\n(\w)")
 RE_ESPACIOS = re.compile(r"[ \t]{2,}")
 RE_SALTOS = re.compile(r"\n{3,}")
@@ -104,7 +115,6 @@ def limpiar(t: str) -> str:
     t = unicodedata.normalize("NFC", t)
     t = t.replace("\ufffd", "")
     t = RE_PAGINA.sub("", t)
-    t = RE_PAGINA_NUM.sub("", t)
     t = RE_GUION.sub(r"\1\2", t)          # palabra-\nbra → palabra
     t = RE_ESPACIOS.sub(" ", t)
     t = RE_LINEA_SP.sub("", t)
@@ -330,8 +340,8 @@ def main():
     ap = argparse.ArgumentParser(description="Limpieza profunda del corpus")
     ap.add_argument("--completo", action="store_true",
                     help="barrido de toda la tabla (reanudable)")
-    ap.add_argument("--ventana-dias", type=int, default=2,
-                    help="días hacia atrás del modo incremental (default: 2)")
+    ap.add_argument("--ventana-dias", type=int, default=7,
+                    help="días hacia atrás del modo incremental (default: 7)")
     ap.add_argument("--sin-ventana", action="store_true",
                     help="ignorar la fecha de actualización (sólo para pruebas acotadas)")
     ap.add_argument("--desde-id", type=int, default=0, help="id de documento inicial")

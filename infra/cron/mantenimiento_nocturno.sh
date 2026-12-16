@@ -24,13 +24,16 @@ LOG=/var/log/aijusticia_mantenimiento.log
 # Tope por paso: 1.5GB de RAM, sin swap, baja prioridad.
 CAP=(systemd-run --scope --quiet -p MemoryMax=1500M -p MemorySwapMax=0 nice -n 19)
 
-run() {  # run <minutos máx> <log> <comando...>
+run() {  # run <minutos máx> <log> <comando...>   (con PAUSA_OK=1, rc=124 se anota como pausa)
   local mins="$1" log="$2"; shift 2
   echo "$(date -u +%FT%TZ) inicio (máx ${mins} min): $*" >> "$log"
   local rc=0
   timeout "${mins}m" "${CAP[@]}" "$@" >> "$log" 2>&1 || rc=$?
   if [ "$rc" -eq 0 ]; then
     echo "$(date -u +%FT%TZ) ok: $*" >> "$log"
+  elif [ "$rc" -eq 124 ] && [ "${PAUSA_OK:-0}" = 1 ]; then
+    # agotó su plazo un paso REANUDABLE: no es fallo (sigue mañana donde iba)
+    echo "$(date -u +%FT%TZ) pausa rc=124 (sin plazo; reanuda la próxima noche): $*" >> "$log"
   else
     echo "$(date -u +%FT%TZ) FALLO rc=$rc: $*" >> "$log"
   fi
@@ -39,15 +42,16 @@ run() {  # run <minutos máx> <log> <comando...>
 
 echo "$(date -u +%FT%TZ) ===== mantenimiento nocturno =====" >> "$LOG"
 
-# 1) Limpieza del corpus. Cada noche: incremental (sólo lo actualizado en 48h).
-#    Los domingos, o cuando exista la marca limpieza_full_pendiente: barrido
-#    completo reanudable de toda la tabla. La marca se borra sólo si terminó;
-#    si se queda sin tiempo, sigue a la noche siguiente desde donde iba.
+# 1) Limpieza del corpus. Cada noche: incremental (lo actualizado en 7 días; la
+#    ventana de una semana cubre noches fallidas o cortadas).
+#    Sólo cuando existe la marca limpieza_full_pendiente: barrido completo
+#    reanudable de toda la tabla. Ya no corre solo los domingos: reescribe ~90%
+#    de los chunks a ~45/s (≈50 h para 8M) y agotaba su plazo cada noche. La
+#    marca se borra sólo si terminó; sin plazo, sigue a la noche siguiente.
 ESTADO=/opt/aijusticia/.estado_limpieza
-if [ "$(date +%u)" = "7" ] || [ -e "$ESTADO/limpieza_full_pendiente" ]; then
-  if run 360 "$LOG" $PY scripts/quality/limpieza_profunda.py --completo; then
-    rm -f "$ESTADO/limpieza_full_pendiente"
-  fi
+if [ -e "$ESTADO/limpieza_full_pendiente" ]; then
+  PAUSA_OK=1 run 360 "$LOG" $PY scripts/quality/limpieza_profunda.py --completo
+  if [ $? -eq 0 ]; then rm -f "$ESTADO/limpieza_full_pendiente"; fi
 else
   run 180 "$LOG" $PY scripts/quality/limpieza_profunda.py
 fi
