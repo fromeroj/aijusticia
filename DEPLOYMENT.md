@@ -278,12 +278,12 @@ chunks, no `documentos.texto`.**
 | SJF | 150,678 | 100,372 | diario | ⚠️ cron nocturno con watermark; **50,306 son sólo rubro** (sin texto ni chunks) |
 | SentenciasEdomex | 63,211 | 63,211 | 23-sep | completa |
 | SentenciasCDMX | 42,947 | 42,932 | 15-sep | completa |
-| OrdenJuridico (32 estados) | 29,261 | 29,261 | 23-nov | estática (leyes estatales) |
+| OrdenJuridico (32 estados) | 29,261 | 29,261 | 23-nov | estática (leyes estatales); **re-troceo en curso** con el troceador corregido (ver abajo) |
 | GacetaEstatal | 21,056 | 21,054 | **7-nov** | ❌ **sin cosecha en producción** (scheduler no instalado en 162) |
 | UNAM-Tesis | 17,616 | 17,616 | 6-nov | completa |
 | GacetaCDMX | 4,397 | 4,396 | 18-sep | estática |
 | Sentencias Chiapas, BC, Qro, Sonora | 7,174 | 7,174 | sep | completas de su manifiesto |
-| LeyesBiblio | 1,143 | 1,143 | **15-oct** | ❌ sin refresco automático (a mano) |
+| LeyesBiblio | 1,143 | 1,143 | **16-dic** | ✅ refresco semanal (lunes) de las 24 leyes clave, paso 5 del mantenimiento; las otras ~800 son copias de GitHub (18-sep) sin código oficial |
 | Otras (SCJN-Libros, JustiaEstatal, LexMX, doctrina, preguntas) | 1,579 | 1,579 | ago–sep | estáticas |
 | **Total** | **501,279** | **450,955** | | 19.49M chunks |
 
@@ -299,12 +299,62 @@ cd /opt/aijusticia/engine
 # incremental (lo que corre cada noche):
 systemd-run --scope -p MemoryMax=1500M -p MemorySwapMax=0 nice -n 19 \
   timeout 180m .venv/bin/python scripts/quality/limpieza_profunda.py
-# barrido completo reanudable (domingos):  ... --completo
+# barrido completo reanudable: SÓLO cuando existe la marca limpieza_full_pendiente
+# (ya no corre solo: reescribe ~90% de los chunks y agotaba su plazo cada noche)
+#   ... --completo
 # traer documentos de otra DB sin pisar nada:
   ... scripts/ingestion/importar_jsonl_documentos.py <export.jsonl.gz>
 ```
 Nunca re-ingerir una fuente completa con los ingesters: reescriben todos sus
 chunks y pisan texto limpio con texto crudo (Nov 2026: 4.6M de filas por noche).
+
+### Troceador corregido y restauración de líneas de números (16 dic 2026)
+
+Dos defectos del troceador (`engine/ai_justicia/corpus/store.py`), corregidos el
+16-dic y con pruebas en `engine/tests/test_troceador.py`:
+- sólo partía por "Artículo N" escrito exactamente así: 6,553 leyes estatales lo
+  escriben en MAYÚSCULAS y ~4,000 sin acento, y ~4,000 usan "Art.";
+- las rebanadas de un texto largo cortaban a media palabra.
+
+Corregir el troceador no re-trocea lo que ya está dentro: lo hace
+`data/quality/retranchar_leyes.py` (paso 6 del mantenimiento), ~410 filas/s,
+unos 3.8 millones de chunks en las fuentes con texto → dos noches.
+
+**Lo que la limpieza vieja borró.** Hasta el 15-dic `limpiar()` borraba toda
+línea que sólo contenía un número ("es un folio"). En gacetas y ordenamientos
+también son datos: años modelo, columnas de tablas, números de cargos. La regla
+ya no existe. Lo borrado se restaura desde el dump previo
+(`PRE_BARRIDO.sql.gz`, 04:00 del 15-dic) con `data/quality/restaurar_numeros.py`:
+1. `--fase extraer --solo-leyes`: recorre el dump y deja los textos originales
+   con líneas de números en `candidatos.jsonl.gz` (467,479 chunks de 23,512
+   documentos de leyes).
+2. `--fase coser`: para los documentos que SÍ tienen texto. La limpieza
+   incremental de antes del 15-dic ya les había quitado las líneas a
+   `documentos.texto`: sólo quedaban en los chunks del dump. Vuelve a poner cada
+   corrida de números con sus líneas vecinas, en orden, copiando el trozo exacto
+   del chunk. **Verificación fuerte**: cada chunk del dump debe quedar
+   literalmente dentro del texto cosido; si no, el documento no se toca.
+   Resultado del 16-dic: **15,273 documentos cosidos y verificados, 554,175
+   líneas**; 1,217 sin texto (van por sus chunks); 3,719 con alguna línea que
+   quedaría fuera de lugar y 1,321 donde no encaja (sin tocar); 1,979 cuyas
+   líneas sólo están en el borde de un chunk (sin tocar).
+3. `--fase aplicar --aplicar --solo documentos|chunks`: escribe el texto original
+   limpio con la limpieza de hoy, sólo si el texto actual es EXACTAMENTE el que
+   dejó la limpieza vieja. Al final de la cadena, para los chunks de los
+   documentos sin texto.
+
+Orden en el mantenimiento (marca `leyes_reparar_pendiente`, paso 6): coser →
+aplicar documentos → re-trocear → aplicar chunks. Reanudable, cada paso con
+plazo. **OJO:** el re-troceo regenera los chunks desde `documentos.texto`; si
+ese texto perdió líneas hay que coserlas antes.
+
+Lo que falta: los ~7,000 documentos que no se pudieron coser (la causa más
+común es que el texto del documento y sus chunks del dump ya no son el mismo
+contenido, o líneas vecinas repetidas como "Aguascalientes"), y las fuentes que
+no son leyes: en el dump había 3 millones de chunks con líneas de números
+(UNAM-Tesis 1.2M y SentenciasEdomex 1.0M, casi todas folios; OrdenJuridico
+433,709, GacetaCDMX 159,413, SentenciasCDMX 25,843 y LexMX 739 con muchas tablas).
+Para ésas conviene restaurar sólo los chunks tipo tabla, no los folios.
 
 ---
 
@@ -363,7 +413,10 @@ Ver `tohil/` (Makefile, configs Soup, eval_bateria.py) y `docs/`.
       en el storage; copias en `infra/storage/`.
 - [ ] **Cosecha de gacetas estatales en producción**: instalar/reescribir el
   scheduler de fuentes (`aijusticia-ingest.timer` sólo existió en 182).
-- [ ] **Refresco automático de leyes federales** (LeyesBiblio): hoy es manual.
+- [x] ~~Refresco automático de leyes federales~~ — semanal, los lunes (paso 5 del
+      mantenimiento, 16-dic-2026): 24 leyes clave con su fecha de última reforma.
+      Hasta ese día 7 claves eran inventadas y daban 404 (Código de Comercio, Ley
+      de Amparo, Concursos Mercantiles, Migración, Agraria, LNSIJPA, CFPC).
 - [ ] Cancelar el VPS de 182 (su contenido útil ya está en producción).
 - [ ] DNS aijusticia.com.mx → 192.227.167.147 (Caddy ya listo)
 - [ ] Google OAuth: crear proyecto Google Cloud + secrets
@@ -380,15 +433,29 @@ Ver `tohil/` (Makefile, configs Soup, eval_bateria.py) y `docs/`.
       (corre 7.0.0-38, instalados hasta -48 + libc6 + dbus), storage (5.15.0-88),
       RackNerd. Un reinicio son ~1–2 min de caída: elegir el momento.
 - [x] ~~Recargar Caddy~~ — no hacía falta: metadatos reconstruidos (§3.1) y
-      Caddy renueva solo. Confirmar los diez de konen.guru con la verificación de §3.1.
-- [ ] **Restaurar celdas de tablas borradas por la limpieza** (16-dic): la regla
-      "línea de sólo números = folio" borró datos en gacetas y ordenamientos
-      (ver `data/quality/limpieza_profunda.py`). El barrido del 15→16-dic pasó
-      por los documentos con id ≤ 3,175,029; su texto original está en el dump
-      `aijusticia_20261215_0400.sql.gz`, preservado fuera de la retención como
-      `/srv/archive/aijusticia_20261215_0400_PRE_BARRIDO.sql.gz` en el storage.
+      Caddy renueva solo. De los 12, a las 21:45 UTC del 16-dic lleva uno
+      (darkserver); los otros diez vencen del 8 al 16 de enero.
+- [ ] **Re-troceo de leyes con el troceador corregido** (16-dic): en curso por
+      noches con la marca `leyes_reparar_pendiente` (§5). Quedan sin tocar ~7,000
+      documentos de leyes cuyas líneas borradas no se pudieron coser con
+      verificación, y las fuentes que no son leyes (para ésas conviene restaurar
+      sólo las tablas, no los folios: §5). El dump `PRE_BARRIDO` y
+      `candidatos.jsonl.gz` se conservan para eso.
+- [x] ~~Restaurar celdas de tablas borradas por la limpieza~~ — hecho para las
+      leyes el 16-dic (§5): 15,273 documentos cosidos y verificados; lo que
+      queda, en el punto anterior. La regla "línea de sólo números = folio"
+      borró datos en gacetas y ordenamientos; el barrido del 15→16-dic pasó por
+      los documentos con id ≤ 3,175,029. El texto anterior a ese barrido está en
+      el dump `aijusticia_20261215_0400.sql.gz`, preservado fuera de la retención
+      como `/srv/archive/aijusticia_20261215_0400_PRE_BARRIDO.sql.gz` en el
+      storage (copia local en `/opt/aijusticia/restauracion/` de 162).
 - [ ] RackNerd (Caddy): disco al 73% tras limpieza (2.4 GB libres; era 85%);
       swap casi lleno. Su journal y los logs de contenedores vuelven a crecer.
+      Entradas muertas que Caddy todavía intenta renovar (sin DNS o sin
+      certificado): `erp.konen.guru` y `erpdemo.konen.guru` (certificados
+      vencidos en sep/oct, ya no resuelven), `vozclara.online` y `www.vozclara.online`
+      (sin llave). No afectan a ningún visitante; limpiarlas del Caddyfile es
+      del dueño (regla: NO TOCAR Caddy).
 - [ ] 182: disco al 99% y sigue corriendo su cron diario (06:30 UTC) y el
       engine/web; cancelar el VPS (antes, revisar qué hace `vps3610288` ahí).
 - [ ] 66 (bandit): ocioso desde el 6-nov (sin cron, sin cosechas); decidir si se
@@ -397,4 +464,3 @@ Ver `tohil/` (Makefile, configs Soup, eval_bateria.py) y `docs/`.
       documentos — debe armar el texto desde los chunks.
 - [ ] CPT Tlamatini v1: exportar el corpus desde 162 (`prep_cpt_completo.py`)
 - [ ] Voz (TTS/STT) en el chat — sesión 3 del plan de rediseño
-- [ ] RackNerd (Caddy): disco al 80% y swap casi lleno
