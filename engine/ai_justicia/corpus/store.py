@@ -88,6 +88,17 @@ def upsert_documento(doc: Documento) -> int:
             return row[0]
 
 
+# Encabezado de artículo a inicio de línea, en cualquiera de estas formas:
+# "Artículo 5", "ARTÍCULO 5", "Articulo 5", "ARTICULO 5", "Art. 5", seguido de
+# espacio, punto, ordinal ("1o.", "5°", "3º"), guión o paréntesis. NO la forma
+# toda en minúsculas: en prosa es un renglón que empieza a media frase.
+# Hasta el 16-dic-2026 sólo se reconocía "Artículo N" exacto: 6,553 leyes
+# estatales lo escriben en MAYÚSCULAS y ~4,000 sin acento, y quedaban cortadas
+# en rebanadas fijas que el localizador "artículo N" no encuentra.
+RE_ENCABEZADO_ARTICULO = re.compile(
+    r"^[ \t]*(?:ART[IÍ]CULO|Art[ií]culo|Art\.)[ \t]+\d{1,4}(?=[ \t.°ºoª\-–:(]|$)")
+
+
 def chunk_documento(doc: Documento) -> list[str]:
     """Parte el texto de un documento en pasajes para indexar.
 
@@ -99,8 +110,9 @@ def chunk_documento(doc: Documento) -> list[str]:
     if len(texto) <= CHUNK_TARGET_CHARS:
         return [texto] if texto else []
 
-    # Intentar partir por "Artículo N." (patrón común en leyes)
-    articulos = re.split(r"(?=^Artículo\s+\d+[\.\s])", texto, flags=re.MULTILINE)
+    # Partir por encabezado de artículo a inicio de línea, en cualquiera de sus
+    # formas (ver RE_ENCABEZADO_ARTICULO).
+    articulos = re.split(r"(?=" + RE_ENCABEZADO_ARTICULO.pattern + ")", texto, flags=re.MULTILINE)
     articulos = [a.strip() for a in articulos if a.strip()]
 
     chunks: list[str] = []

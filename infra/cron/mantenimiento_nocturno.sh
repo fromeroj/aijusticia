@@ -73,4 +73,32 @@ if [ -e "$MARCA" ]; then
   fi
 fi
 
+# 5) Leyes federales clave (25): refresco semanal, los lunes. Sólo reescribe las
+#    que cambiaron y deja marca en ingestion_watermarks (la vigila infra/salud.py).
+if [ "$(date +%u)" = "1" ]; then
+  run 45 /var/log/aijusticia_leyes.log $PY scripts/ingestion/refrescar_leyesbiblio.py
+fi
+
+# 6) Leyes: deshacer lo que la limpieza vieja borró (líneas de sólo números) y
+#    volver a trocear con el troceador corregido. Tres pasos reanudables y en
+#    orden: el texto de los documentos (rápido), el re-troceo (lento; lee el
+#    texto ya restaurado) y al final los chunks de los documentos que no
+#    hicieron falta re-trocear. La marca se borra cuando terminaron los tres.
+#    Requiere /opt/aijusticia/restauracion/candidatos.jsonl.gz (restaurar_numeros
+#    --fase extraer --solo-leyes, ya corrido el 16-dic-2026).
+if [ -e "$ESTADO/leyes_reparar_pendiente" ]; then
+  rc=0
+  PAUSA_OK=1 run 90 "$LOG" $PY scripts/quality/restaurar_numeros.py --fase aplicar --aplicar --solo documentos || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    PAUSA_OK=1 run 300 "$LOG" $PY scripts/quality/retranchar_leyes.py || rc=$?
+  fi
+  if [ "$rc" -eq 0 ]; then
+    PAUSA_OK=1 run 60 "$LOG" $PY scripts/quality/restaurar_numeros.py --fase aplicar --aplicar --solo chunks || rc=$?
+  fi
+  if [ "$rc" -eq 0 ]; then
+    rm -f "$ESTADO/leyes_reparar_pendiente"
+    echo "$(date -u +%FT%TZ) leyes reparadas: restauración + re-troceo terminados" >> "$LOG"
+  fi
+fi
+
 echo "$(date -u +%FT%TZ) ===== fin del mantenimiento =====" >> "$LOG"

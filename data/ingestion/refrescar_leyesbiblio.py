@@ -8,11 +8,20 @@ extracción usaba textutil (solo macOS). Retrieval citaba ley vieja/vacía.
 
 Este script:
   1. baja el .doc vigente de cada ley clave y extrae con antiword,
-  2. upsertea UNA fila canónica con registro_sjf='LB:<code>' (dedup estable),
-  3. borra las copias viejas/vacías (y sus chunks).
+  2. la limpia con la misma limpieza del mantenimiento (los chunks nacen limpios),
+  3. si el texto no cambió, NO la toca (antes volvía a trocear las 25 cada corrida),
+  4. upsertea UNA fila canónica con registro_sjf='LB:<code>' (dedup estable),
+  5. borra las copias viejas/vacías (y sus chunks),
+  6. deja la marca ingestion_watermarks('LeyesBiblio') que lee infra/salud.py.
 
-Uso (server): nohup .venv/bin/python scripts/refrescar_leyesbiblio.py > /tmp/lb.log 2>&1 &
+Cubre las 25 leyes clave (LEYES_CLAVE). El resto de LeyesBiblio (~800) son copias
+de un repositorio de GitHub con fecha 18-sep-2026, sin código oficial: no se
+refrescan aquí.
+
+Lo corre el mantenimiento nocturno los lunes (infra/cron/mantenimiento_nocturno.sh).
+Sale con 1 sólo si no pudo refrescar NINGUNA (sitio caído).
 """
+import re
 import sys
 import time
 
@@ -68,9 +77,30 @@ def descargar_y_extraer(adapter: LeyesBiblioAdapter, code: str) -> str:
         os.unlink(tmp)
 
 
-def main():
+def limpiar_a_fondo(texto: str) -> str:
+    """La misma limpieza del mantenimiento nocturno, aplicada ANTES de trocear:
+    los chunks nacen limpios y esa noche no hay que reescribirlos."""
+    sys.path.insert(0, "/opt/aijusticia/data/quality")
+    from limpieza_profunda import limpiar
+    return limpiar(texto)
+
+
+def texto_guardado(cur, registro: str) -> str | None:
+    cur.execute("SELECT texto FROM documentos WHERE fuente='LeyesBiblio' AND registro_sjf=%s",
+                (registro,))
+    fila = cur.fetchone()
+    return fila[0] if fila else None
+
+
+def misma_letra(a: str, b: str) -> bool:
+    """Igual ignorando espacios y saltos: una reforma cambia palabras; un .doc
+    que sólo cambió de formato no vuelve a trocear 25 leyes cada semana."""
+    return re.sub(r"\s+", "", a) == re.sub(r"\s+", "", b)
+
+
+def main() -> int:
     adapter = LeyesBiblioAdapter()
-    ok = vacios = errores = 0
+    ok = sin_cambios = vacios = errores = 0
     with psycopg.connect(settings.psycopg_dsn) as conn:
         cur = conn.cursor()
         for i, (code, nombre) in enumerate(LEYES_CLAVE.items(), 1):
@@ -84,6 +114,12 @@ def main():
             if len(texto) < MIN_CHARS:
                 print(f"[{i:02d}] {code}: texto insuficiente ({len(texto)} chars) — skip", flush=True)
                 vacios += 1
+                continue
+            texto = limpiar_a_fondo(texto)
+            guardado = texto_guardado(cur, f"LB:{code}")
+            if guardado and misma_letra(guardado, texto):
+                sin_cambios += 1
+                print(f"[{i:02d}] {code}: sin cambios ({time.time()-t0:.0f}s)", flush=True)
                 continue
             try:
                 fecha_reforma = adapter.obtener_fecha_reforma(code)
@@ -123,13 +159,23 @@ def main():
             ok += 1
             print(f"[{i:02d}] {code}: {len(texto):,} chars, reforma={fecha_reforma}, "
                   f"dup borradas={borradas} ({time.time()-t0:.0f}s)", flush=True)
-        # resumen
+        # resumen + marca de "refrescado" (la lee infra/salud.py)
         cur.execute("""
             SELECT count(*) FROM documentos WHERE fuente='LeyesBiblio'
         """)
-        print(f"LISTO: ok={ok} vacíos={vacios} errores={errores} "
+        bien = ok + sin_cambios
+        if bien:
+            cur.execute("""
+                INSERT INTO ingestion_watermarks (fuente, ultima_fecha) VALUES ('LeyesBiblio', %s)
+                ON CONFLICT (fuente) DO UPDATE SET ultima_fecha = EXCLUDED.ultima_fecha
+            """, (date.today(),))
+            conn.commit()
+        print(f"LISTO: ok={ok} sin_cambios={sin_cambios} vacíos={vacios} errores={errores} "
               f"total LeyesBiblio={cur.fetchone()[0]}", flush=True)
+    # sólo es FALLO si no se pudo refrescar NINGUNA (sitio caído): los 7 códigos
+    # que dan 404 fallarían cada semana y no son noticia
+    return 0 if bien else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

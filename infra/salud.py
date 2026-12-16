@@ -57,6 +57,9 @@ CORPUS_CONGELADO_S = 3 * 3600
 # Caddy renueva el certificado unas 3 semanas antes de vencer (ARI). Si a esta
 # cantidad de días sigue siendo el mismo, la renovación está atorada.
 CERT_ALERTA_DIAS = 21
+# Las leyes federales clave se refrescan los lunes. Si la marca tiene más días
+# que esto, el refresco no está corriendo (o el sitio no responde).
+LEYES_ALERTA_DIAS = 10
 
 RESULTADOS: list[dict] = []
 
@@ -329,6 +332,20 @@ def c_mantenimiento():
     return "ok", "noche sin fallos"
 
 
+def c_refresco_leyes():
+    """Días desde el último refresco de las leyes federales clave (marca del script)."""
+    out = ssh(SSH_PROD,
+              "sudo -u postgres psql -d aijusticia -At -F '|' -c \"select current_date - ultima_fecha, "
+              "ultima_fecha from ingestion_watermarks where fuente='LeyesBiblio'\"").strip()
+    try:
+        dias, desde = out.split("|")
+        dias = int(dias)
+    except ValueError:
+        return "warn", "leyes federales clave: aún sin refresco (sin marca en ingestion_watermarks)"
+    nota = f"leyes federales clave refrescadas hace {dias}d ({desde})"
+    return ("ok" if dias <= LEYES_ALERTA_DIAS else "fail"), nota
+
+
 def chequear_mantenimiento():
     """Una entrada por noche fallida de las últimas MANT_NOCHES + el estado de la última.
 
@@ -451,6 +468,7 @@ def correr(sin_ssh: bool = False, full: bool = False) -> list[dict]:
         check("servicios 162 (engine/web/pg)", c_servicios_162)
         check(f"OOM recientes ({OOM_HORAS}h)", c_oom_recientes, recordar=False)
         chequear_mantenimiento()
+        check("refresco leyes federales", c_refresco_leyes)
         check("disco 162", c_disco_162)
         check("carga 162", c_carga_162)
         check("dump local", c_backup)
