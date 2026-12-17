@@ -558,8 +558,12 @@ Ver `tohil/` (Makefile, configs Soup, eval_bateria.py) y `docs/`.
       (corre 7.0.0-38, instalados hasta -48 + libc6 + dbus), storage (5.15.0-88),
       RackNerd. Un reinicio son ~1–2 min de caída: elegir el momento.
 - [x] ~~Recargar Caddy~~ — no hacía falta: metadatos reconstruidos (§3.1) y
-      Caddy renueva solo. De los 12, a las 21:45 UTC del 16-dic lleva uno
-      (darkserver); los otros diez vencen del 8 al 16 de enero.
+      Caddy renueva solo. La cola de 12 quedó resuelta el 17-dic (10:30 UTC):
+      diez los renovó Caddy solo entre el 16-dic 18:00 y el 17-dic 10:30, y los
+      otros dos (`mailpit.konen.guru`, `api.erp.konen.guru`) ya no están en el
+      Caddyfile: certificados huérfanos, no los sirve ni los renueva nadie. El
+      próximo vencimiento de un sitio configurado es `erpv2.konen.guru`
+      (25-ene-2027; Caddy lo renueva por sí solo hacia el 26-dic).
 - [x] ~~Re-troceo de leyes con el troceador corregido~~ — hecho el 17-dic en una
       noche (60 min); la marca `leyes_reparar_pendiente` se retiró ese día (§5).
 - [ ] **Restauración de líneas de números que falta** (§5): ~7,000 documentos de
@@ -581,7 +585,9 @@ Ver `tohil/` (Makefile, configs Soup, eval_bateria.py) y `docs/`.
       Entradas muertas que Caddy todavía intenta renovar (sin DNS o sin
       certificado): `erp.konen.guru` y `erpdemo.konen.guru` (certificados
       vencidos en sep/oct, ya no resuelven), `vozclara.online` y `www.vozclara.online`
-      (sin llave). No afectan a ningún visitante; limpiarlas del Caddyfile es
+      (sin llave). Certificados huérfanos de sitios que ya no están en el
+      Caddyfile: `mailpit.konen.guru` y `api.erp.konen.guru`. No afectan a
+      ningún visitante; limpiarlas del Caddyfile es
       del dueño (regla: NO TOCAR Caddy).
 - [ ] 182: disco al 99% y sigue corriendo su cron diario (06:30 UTC) y el
       engine/web; cancelar el VPS (antes, revisar qué hace `vps3610288` ahí).
