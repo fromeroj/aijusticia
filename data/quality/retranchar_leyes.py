@@ -16,11 +16,12 @@ Nunca toca documentos sin texto (su texto vive sólo en los chunks: no hay de
 dónde re-trocear). Va guardando el último id en
 /opt/aijusticia/.estado_limpieza/retrancheo_<fuente>.txt y lo borra al terminar.
 
-Es lento por el índice de texto completo: ~410 filas por segundo (medido el
-16-dic-2026: 3,307 borradas + 3,287 insertadas en 16 s), unos 3.8 millones de
-chunks en las fuentes con texto → dos noches. Va desde el mantenimiento
-nocturno (marca leyes_reparar_pendiente), que le pone plazo; si se queda sin
-plazo, sigue la noche siguiente desde donde iba.
+Lo frena el índice de texto completo, aunque menos de lo que decía una prueba
+corta (410 filas/s): la pasada completa del 17-dic-2026 (OrdenJuridico +
+GacetaEstatal + LeyesBiblio: 40,470 documentos re-troceados, 8.2 millones de
+filas borradas e insertadas) tardó 60 minutos, ~2,300 filas por segundo. Va
+desde el mantenimiento nocturno (marca leyes_reparar_pendiente), que le pone
+plazo; si se queda sin plazo, sigue la noche siguiente desde donde iba.
 
 OJO: regenera los chunks desde documentos.texto. Si ese texto perdió líneas
 por la limpieza vieja, hay que coserlas antes (restaurar_numeros --fase coser)
@@ -103,14 +104,18 @@ def retranchar_fuente(cur, conn, fuente: str, opts) -> bool:
                                 "articulo_num) VALUES (%s, %s, %s, NULL, %s)",
                                 [(did, o, t, a) for o, t, a in nuevo])
                 conn.commit()
-            if not acotado:
+            # El avance sólo se guarda cuando se escribe. Con --sin-escribir dejaría un
+            # archivo del que una corrida verdadera reanudaría casi al final y se saltaría
+            # la mayoría de los documentos (pasó el 17-dic-2026; hubo que borrarlo a mano).
+            if not acotado and not opts.sin_escribir:
                 with open(_estado(fuente) + ".tmp", "w") as f:
                     f.write(str(ultimo))
                 os.replace(_estado(fuente) + ".tmp", _estado(fuente))
             if res["re_troceados"] % 200 == 0:
                 print(f"  {fuente}: re-troceados={res['re_troceados']:,} sin_cambio={res['sin_cambio']:,} "
                       f"hasta id {ultimo:,} ({time.time()-t0:.0f}s)", flush=True)
-    if termino and not acotado and not opts.sin_escribir:
+    # una fuente sin documentos con texto (LexMX) no llega a crear el archivo de avance
+    if termino and not acotado and not opts.sin_escribir and os.path.exists(_estado(fuente)):
         os.remove(_estado(fuente))
     print(f"{fuente}: {'LLEGÓ AL FINAL' if termino else 'PENDIENTE'} en id {ultimo:,} · "
           f"re-troceados={res['re_troceados']:,} sin_cambio={res['sin_cambio']:,} "

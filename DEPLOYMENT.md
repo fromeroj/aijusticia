@@ -262,7 +262,7 @@ del storage.
 
 ---
 
-## 5. Corpus — estado y scripts (14 dic 2026)
+## 5. Corpus — estado y scripts (17 dic 2026)
 
 Fuente de verdad: `https://aijusticia.mx/corpus/status` (el campo `generado`
 dice cuándo se calculó) y `docs/components/data-consumer.md`.
@@ -274,18 +274,18 @@ chunks, no `documentos.texto`.**
 
 | Fuente | Docs | Con chunks | Último ingreso | Estado |
 |--------|------|-----------:|----------------|--------|
-| DOF | 162,217 | 162,217 | diario (última edición 11-dic) | ✅ cron 17:30 UTC; cada edición entra el día siguiente |
+| DOF | 162,251 | 155,803 | diario (última edición 11-dic) | ✅ cron 17:30 UTC; cada edición entra el día siguiente. **6,448 filas sin chunks propios** (ids 4,604,453–4,611,554, sin tocar desde septiembre; ver «Ids duplicados» en §8): no las devuelve la búsqueda |
 | SJF | 150,678 | 100,372 | diario | ⚠️ cron nocturno con watermark; **50,306 son sólo rubro** (sin texto ni chunks) |
 | SentenciasEdomex | 63,211 | 63,211 | 23-sep | completa |
 | SentenciasCDMX | 42,947 | 42,932 | 15-sep | completa |
-| OrdenJuridico (32 estados) | 29,261 | 29,261 | 23-nov | estática (leyes estatales); **re-troceo en curso** con el troceador corregido (ver abajo) |
-| GacetaEstatal | 21,056 | 21,054 | **7-nov** | ❌ **sin cosecha en producción** (el scheduler sólo existió en 182); diagnóstico por estado del 17-dic: §5 |
+| OrdenJuridico (32 estados) | 29,261 | 29,261 | 23-nov | estática (leyes estatales); re-troceada con el troceador corregido el 17-dic (ver abajo) |
+| GacetaEstatal | 21,056 | 20,507 | **7-nov** | ❌ **sin cosecha en producción** (el scheduler sólo existió en 182); diagnóstico por estado del 17-dic: §5. Las 549 sin chunks son las que no tienen texto |
 | UNAM-Tesis | 17,616 | 17,616 | 6-nov | completa |
 | GacetaCDMX | 4,397 | 4,396 | 18-sep | estática |
 | Sentencias Chiapas, BC, Qro, Sonora | 7,174 | 7,174 | sep | completas de su manifiesto |
-| LeyesBiblio | 1,143 | 1,143 | **16-dic** | ✅ refresco semanal (lunes) de las 24 leyes clave, paso 5 del mantenimiento; las otras ~800 son copias de GitHub (18-sep) sin código oficial |
+| LeyesBiblio | 1,138 | 1,138 | **16-dic** | ✅ refresco semanal (lunes) de las 24 leyes clave, paso 5 del mantenimiento; las otras ~800 son copias de GitHub (18-sep) sin código oficial |
 | Otras (SCJN-Libros, JustiaEstatal, LexMX, doctrina, preguntas) | 1,579 | 1,579 | ago–sep | estáticas |
-| **Total** | **501,279** | **450,955** | | 19.49M chunks |
+| **Total** | **501,308** | **443,989** | | 20.09M chunks (medido el 17-dic; sin chunks: 50,306 tesis SJF sólo rubro, 6,448 DOF re-llavadas, 549 GacetaEstatal sin texto, 16 sueltas) |
 
 Las 50,306 tesis SJF sin cuerpo tienen `registro_sjf` y `url_origen`: se
 recuperan con `data/ingestion/enriquecer_sjf.py` (descarga el texto del endpoint
@@ -317,8 +317,11 @@ Dos defectos del troceador (`engine/ai_justicia/corpus/store.py`), corregidos el
 - las rebanadas de un texto largo cortaban a media palabra.
 
 Corregir el troceador no re-trocea lo que ya está dentro: lo hace
-`data/quality/retranchar_leyes.py` (paso 6 del mantenimiento), ~410 filas/s,
-unos 3.8 millones de chunks en las fuentes con texto → dos noches.
+`data/quality/retranchar_leyes.py` (paso 6 del mantenimiento). La pasada
+completa del 17-dic tardó 60 minutos (40,470 documentos; 3.80M de chunks
+borrados y 4.40M insertados): ~2,300 filas por segundo, no las 410 que daba
+una prueba corta. Sólo cuesta donde hay que escribir: en modo `--sin-escribir`
+comparar las cuatro fuentes de leyes tarda 5 minutos.
 
 **Lo que la limpieza vieja borró.** Hasta el 15-dic `limpiar()` borraba toda
 línea que sólo contenía un número ("es un folio"). En gacetas y ordenamientos
@@ -346,11 +349,43 @@ ya no existe. Lo borrado se restaura desde el dump previo
 Orden en el mantenimiento (marca `leyes_reparar_pendiente`, paso 6): coser →
 aplicar documentos → re-trocear → aplicar chunks. Reanudable, cada paso con
 plazo. **OJO:** el re-troceo regenera los chunks desde `documentos.texto`; si
-ese texto perdió líneas hay que coserlas antes.
+ese texto perdió líneas hay que coserlas antes. Si algún día se vuelve a armar
+esta cadena, después de `aplicar chunks` faltan dos pasos que esta vez se
+corrieron a mano: `coser_chunks_exactos.py --aplicar` y otro re-troceo (el
+motivo, en «Resultado»).
 
-Lo que falta: los ~7,000 documentos que no se pudieron coser (la causa más
-común es que el texto del documento y sus chunks del dump ya no son el mismo
-contenido, o líneas vecinas repetidas como "Aguascalientes"), y las fuentes que
+**Resultado (17-dic-2026; la marca ya se retiró).** Coser: 15,273 documentos
+(16-dic). Re-troceo: completo en una noche, 40,470 documentos (OrdenJuridico
+29,250, GacetaEstatal 10,424, LeyesBiblio 796); 3.80M de chunks borrados y
+4.40M insertados. Aplicar chunks: 11,725 chunks con sus líneas de vuelta.
+Esa noche salieron tres defectos, los tres corregidos el mismo día:
+- `retranchar_leyes.py` se caía al terminar con una fuente sin texto (LexMX
+  nunca crea el archivo de avance) y cortó la cadena antes del último paso;
+- `--sin-escribir` guardaba igual el archivo de avance: una corrida verdadera
+  posterior habría reanudado casi al final y se habría saltado los documentos.
+  Ya no lo guarda;
+- `aplicar --solo chunks` estaba pensado para los documentos sin texto, pero
+  alcanzó a 4,010 chunks de documentos CON texto (filtra por tipo de
+  candidato, no por si el documento tiene texto): 1,076 documentos quedaron
+  con las líneas en el chunk y no en el texto, y un re-troceo las habría
+  borrado. Los cerró `data/quality/coser_chunks_exactos.py`: sustituye en
+  `documentos.texto` la pieza exacta que dejó la limpieza vieja (comprobada
+  por hash) por el texto restaurado del dump y vuelve a trocear (1,076
+  documentos, 5,235 líneas). En otros 10 documentos el trozo nuevo coincidía
+  con el limpio viejo y `aplicar` repuso una línea que el texto sí tenía:
+  bastó volver a correr el re-troceo.
+Verificado después: ninguna ley con texto sin chunks; en una muestra de 154
+documentos con líneas de números, todas están en sus chunks; una pasada
+completa en `--sin-escribir` sobre las cuatro fuentes no encuentra nada que
+cambiar.
+
+Lo que falta: los ~7,000 documentos con texto que no se pudieron coser (la
+causa más común es que el texto del documento y sus chunks del dump ya no son
+el mismo contenido, o líneas vecinas repetidas como "Aguascalientes"); 883
+documentos SIN texto (10,053 chunks) cuyos chunks se volvieron a trocear
+después del dump, así que la restauración exacta los rechaza (hay que coser
+sobre los chunks unidos, guardar el resultado como su texto y re-trocear); y
+las fuentes que
 no son leyes: en el dump había 3 millones de chunks con líneas de números
 (UNAM-Tesis 1.2M y SentenciasEdomex 1.0M, casi todas folios; OrdenJuridico
 433,709, GacetaCDMX 159,413, SentenciasCDMX 25,843 y LexMX 739 con muchas tablas).
@@ -515,18 +550,24 @@ Ver `tohil/` (Makefile, configs Soup, eval_bateria.py) y `docs/`.
 - [ ] **Ids duplicados, segunda parte**: las 7,102 filas re-llavadas el 14-dic
       (DOF/gaceta) no tienen chunks propios y en ~220 ids los chunks siguen
       mezclados bajo la tesis SJF: re-ingerir esos documentos desde su `url_origen`.
+      Medido el 17-dic: **6,448 documentos DOF sin chunks** (ids 4,604,453–4,611,554,
+      notas del 30-jul-2021 al 27-ago-2026, sin tocar desde septiembre), de ellos
+      842 con texto (basta re-trocearlos) y 5,606 sin texto (volver a bajarlos: los
+      6,448 conservan su `nota_detalle` de dof.gob.mx).
 - [ ] **Reinicios pendientes de kernel** (unattended-upgrades ya instaló): 162
       (corre 7.0.0-38, instalados hasta -48 + libc6 + dbus), storage (5.15.0-88),
       RackNerd. Un reinicio son ~1–2 min de caída: elegir el momento.
 - [x] ~~Recargar Caddy~~ — no hacía falta: metadatos reconstruidos (§3.1) y
       Caddy renueva solo. De los 12, a las 21:45 UTC del 16-dic lleva uno
       (darkserver); los otros diez vencen del 8 al 16 de enero.
-- [ ] **Re-troceo de leyes con el troceador corregido** (16-dic): en curso por
-      noches con la marca `leyes_reparar_pendiente` (§5). Quedan sin tocar ~7,000
-      documentos de leyes cuyas líneas borradas no se pudieron coser con
-      verificación, y las fuentes que no son leyes (para ésas conviene restaurar
-      sólo las tablas, no los folios: §5). El dump `PRE_BARRIDO` y
-      `candidatos.jsonl.gz` se conservan para eso.
+- [x] ~~Re-troceo de leyes con el troceador corregido~~ — hecho el 17-dic en una
+      noche (60 min); la marca `leyes_reparar_pendiente` se retiró ese día (§5).
+- [ ] **Restauración de líneas de números que falta** (§5): ~7,000 documentos de
+      leyes con texto que no se pudieron coser con verificación; 883 documentos
+      sin texto (10,053 chunks re-troceados después del dump: coser sobre los
+      chunks unidos y guardar el resultado como su texto); y las fuentes que no
+      son leyes (para ésas conviene restaurar sólo las tablas, no los folios).
+      El dump `PRE_BARRIDO` y `candidatos.jsonl.gz` se conservan para eso.
 - [x] ~~Restaurar celdas de tablas borradas por la limpieza~~ — hecho para las
       leyes el 16-dic (§5): 15,273 documentos cosidos y verificados; lo que
       queda, en el punto anterior. La regla "línea de sólo números = folio"
