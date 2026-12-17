@@ -279,7 +279,7 @@ chunks, no `documentos.texto`.**
 | SentenciasEdomex | 63,211 | 63,211 | 23-sep | completa |
 | SentenciasCDMX | 42,947 | 42,932 | 15-sep | completa |
 | OrdenJuridico (32 estados) | 29,261 | 29,261 | 23-nov | estática (leyes estatales); **re-troceo en curso** con el troceador corregido (ver abajo) |
-| GacetaEstatal | 21,056 | 21,054 | **7-nov** | ❌ **sin cosecha en producción** (scheduler no instalado en 162) |
+| GacetaEstatal | 21,056 | 21,054 | **7-nov** | ❌ **sin cosecha en producción** (el scheduler sólo existió en 182); diagnóstico por estado del 17-dic: §5 |
 | UNAM-Tesis | 17,616 | 17,616 | 6-nov | completa |
 | GacetaCDMX | 4,397 | 4,396 | 18-sep | estática |
 | Sentencias Chiapas, BC, Qro, Sonora | 7,174 | 7,174 | sep | completas de su manifiesto |
@@ -356,6 +356,89 @@ no son leyes: en el dump había 3 millones de chunks con líneas de números
 433,709, GacetaCDMX 159,413, SentenciasCDMX 25,843 y LexMX 739 con muchas tablas).
 Para ésas conviene restaurar sólo los chunks tipo tabla, no los folios.
 
+### Fuentes estatales: diagnóstico por estado (17 dic 2026)
+
+`source_health` marcaba 26 fuentes de `GacetaEstatal` como degradadas. Se midieron
+las 31 a mano — la sonda `data/harvesters/probar_fuentes_estatales.py` (sólo
+lectura) desde 162 y `curl` desde la Mac — **sin cambiar nada en producción**.
+Conclusión: casi ningún portal está muerto. 24 se pueden cosechar y la mayoría
+de los fallos son nuestros.
+
+Lo que falla de nuestro lado:
+1. **Nada corre.** El último turno programado de una fuente estatal fue el 5-sep
+   en 182 (`ingestion_runs`: 592 filas del 27-ago al 5-sep, 3 en `running`).
+   Los errores que guarda `source_health` son de entonces; el de 11 estados
+   ("ON CONFLICT… no unique index") ya no aplica: `uq_doc_fuente_dedup` existe.
+2. **Aun corriendo no serviría.** `dedup_key = titulo + fecha_publicacion` y los
+   adaptadores ponen `fecha_publicacion = hoy`: cada turno crea OTRA copia de
+   cada documento (21,056 filas para 8,052 URLs distintas), vuelve a bajar todo
+   y reescribe todos sus chunks con texto crudo.
+3. **Word en Linux.** El adaptador genérico convierte .doc/.docx con `textutil`,
+   que sólo existe en macOS: en 162 quedan vacíos. Son ~1,050 entre las fuentes
+   que sí listan hoy (Tlaxcala 202, Nuevo León 175, Hidalgo 173, Nayarit 172,
+   Baja California 166, Durango 151) más los 334 de BCS. En 162 están las
+   herramientas: `antiword` (probado: Código Civil de BCS, 1.0M caracteres) y
+   zip para .docx (probado: Constitución de Tlaxcala, 396K).
+4. **El adaptador genérico sólo ve `href="….pdf|.doc|.docx"`.** No ve `onclick`,
+   enlaces sin extensión ni leyes en páginas HTML, y toma cualquier documento:
+   los 7 "docs" que hoy lista de Zacatecas son avisos de transparencia y los 2
+   de Aguascalientes, formatos administrativos.
+5. Cinco adaptadores (Sonora, Sinaloa, Chiapas, SLP, Veracruz) piden Playwright,
+   que no está instalado en 162. Para Chiapas ya no hace falta (ver tabla).
+6. **Los servidores están en EE. UU.**: dos portales sólo responden a IPs de México.
+
+| Grupo / estado | Medido el 17-dic | Qué le falta |
+|---|---|---|
+| **A. El listado funciona hoy desde 162 con el código actual (15)** | | |
+| Durango | 354 docs (203 PDF, 151 Word) | Word en Linux + escritura segura |
+| Nayarit | 370 (198 PDF, 172 Word) | ídem |
+| Baja California | 333 (167 PDF, 166 .doc) | ídem |
+| Tlaxcala | 405 (203 PDF, 202 .docx) | ídem |
+| Nuevo León | 177 (175 Word; adaptador propio) | ídem |
+| Hidalgo | 345 (172 PDF, 173 Word) | ídem |
+| Guanajuato | 329 | escritura segura (el error de SSL es de la sonda: el adapter usa `verify_tls=False`) |
+| Michoacán | 185 PDF | escritura segura |
+| Tabasco | 195 PDF | escritura segura |
+| Querétaro | 112 (111 PDF, 1 .doc) | escritura segura |
+| Quintana Roo | 56 PDF | escritura segura |
+| Chihuahua | 13 (8 PDF, 5 .doc), paginado | escritura segura |
+| Colima | 28 (21 PDF, 7 .docx) | escritura segura |
+| Yucatán | 2,260 enlaces a documentos en el listado | escritura segura |
+| Jalisco | el listado responde desde 162 (adaptador propio) | escritura segura; volver a medir la paginación completa (la sonda se pasó de plazo) |
+| **B. El portal vive, pero el adaptador mira donde ya no están o no ve sus enlaces (9)** | | |
+| Morelos | `portal_url` apunta al inicio; las leyes están en `/normatividad/` (28 docs, visto también desde 162) | corregir la URL |
+| Guerrero | ídem; son 5 páginas (`/legislacion/leyes-ordinarias.php` sola trae 274 PDF; 162 la alcanza) | varias páginas de listado |
+| Chiapas | 151 enlaces en `onclick="goToUrl('…pdf')"`; 162 bajó uno (186 págs.) sin navegador | leer el `onclick`; no necesita Playwright |
+| Campeche | 157 enlaces sin extensión `…/~documents/leyes/<nombre>/?layout=file` → PDF (7 págs. desde 162) | seguir ese enlace |
+| Puebla | 137 enlaces `option=com_docman&task=doc_download&gid=N` + 37 categorías → PDF (20 págs. desde 162). Desde la Mac `curl` recibe un reto de Cloudflare; 162 no | seguir esos enlaces |
+| Baja California Sur | listado mudado a `/index.php/trabajos-legislativos/leyes`: 334 .doc | URL + Word |
+| Oaxaca | mudado a `/legislaciones/legislacion_estatal.html` (más `marco-normativo.html` y `legislacion_municipal.html`): 224 docs | URL |
+| Zacatecas | 144 leyes, una página HTML por ley (`/65/ley&cual=N`) con su PDF | dos pasos (listado → ley → PDF) |
+| Aguascalientes | tabla de 145 leyes con fechas de reforma en el HTML, sin enlace por renglón (la descarga va por script) | encontrar cómo descarga |
+| **C. Sólo responde a IPs de México (2)** | | |
+| Veracruz | 200 en 0.5 s desde la Mac (13 docs); 162 agota el plazo en 80 y 443 | cosechar desde la Mac (OrdenJuridico: 2,446) |
+| Estado de México | sólo negocia TLS 1.2 sencillo: `curl --tls-max 1.2 --ciphers ECDHE-RSA-AES256-GCM-SHA384 --no-alpn` → 470 KB en 0.3 s; el handshake normal se cae y 162 no conecta. Adaptador por patrón `leyvig001..268.pdf` | cosechar desde la Mac (OrdenJuridico: 2,449) |
+| **D. Cerrado a lo que no sea navegador, desde ambos países (4)** | | |
+| Tamaulipas | 403 en `/LegislacionEstatal/` también desde la Mac con encabezados de navegador | navegador real, y no es seguro; de momento OrdenJuridico (718) |
+| San Luis Potosí | Sucuri: 307 «Javascript is required» | ídem (OrdenJuridico: 251) |
+| Sonora | lista renderizada en el navegador (`_leyesView.js`) con reCAPTCHA | ídem (OrdenJuridico: 269) |
+| Sinaloa | app Angular en un iframe (`gaceta.congresosinaloa.gob.mx/#/leyes`); no se halló su fuente de datos | hallar su API o navegador (OrdenJuridico: 474) |
+| **E. Su sitio está caído (1)** | | |
+| Coahuila | el dominio sirve la página por defecto del hosting y `/portal/…` no responde, desde ambos países | reintentar más adelante (OrdenJuridico: 2,429) |
+
+Plan propuesto (pendiente de aprobación; nada aplicado):
+1. Antes de escribir cualquier cosa, rehacer la escritura: identidad por
+   `url_origen` (no por título + fecha), no bajar lo que no cambió
+   (Last-Modified / ETag / tamaño), Word con `antiword` y zip, filtro de sólo
+   leyes (sección y título), tope de tiempo y memoria por fuente, y correr como
+   paso del mantenimiento nocturno, no como scheduler residente.
+2. Adaptadores pequeños para el grupo B, cada uno verificado con un listado en
+   seco antes de su primer turno.
+3. Veracruz y Estado de México: desde la Mac, a mano o mensual.
+4. Grupo D y Coahuila: se quedan con OrdenJuridico; reintentar cada trimestre.
+5. Antes del primer turno: quitar las ~13,000 copias redundantes de
+   GacetaEstatal. **BORRA filas y sus chunks: requiere visto bueno del dueño.**
+
 ---
 
 ## 6. Modelo en producción
@@ -411,8 +494,11 @@ Ver `tohil/` (Makefile, configs Soup, eval_bateria.py) y `docs/`.
 - [x] ~~Decidir retención del storage~~ — 10 dumps (23-nov-2026).
       `/usr/local/bin/backups_retention.sh` + `/etc/cron.d/backups-retention`
       en el storage; copias en `infra/storage/`.
-- [ ] **Cosecha de gacetas estatales en producción**: instalar/reescribir el
-  scheduler de fuentes (`aijusticia-ingest.timer` sólo existió en 182).
+- [ ] **Cosecha de leyes estatales**: nada corre desde el 5-sep (182). Diagnosticado
+      el 17-dic (§5): 24 portales se pueden cosechar; lo que estorba es de nuestro
+      lado (identidad por fecha, Word con `textutil`, adaptador que sólo ve
+      `href` a .pdf/.doc). Plan de 5 puntos en §5, pendiente de aprobación. El
+      punto que borra (las ~13,000 copias redundantes) necesita visto bueno.
 - [x] ~~Refresco automático de leyes federales~~ — semanal, los lunes (paso 5 del
       mantenimiento, 16-dic-2026): 24 leyes clave con su fecha de última reforma.
       Hasta ese día 7 claves eran inventadas y daban 404 (Código de Comercio, Ley
